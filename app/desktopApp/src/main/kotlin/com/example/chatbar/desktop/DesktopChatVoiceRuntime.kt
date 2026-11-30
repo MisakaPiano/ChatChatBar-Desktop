@@ -92,7 +92,7 @@ internal class DesktopChatVoiceRuntime(
             check(replace != null || !needsAuxiliary || auxiliaryAuthorized) { "翻译或标签需要明确授权所选辅助模型" }
             if (replace != null) {
                 check(repository.get(replace.id) == replace && replace.messageId == current.id && replace.sessionId == current.sessionId)
-                coordinator.regenerate(replace.id, checkNotNull(editedTaggedText), originGeneration)
+                coordinator.regenerate(replace.id, checkNotNull(editedTaggedText), originGeneration, expected = replace)
             } else if (additional != null) {
                 check(repository.get(additional.id) == additional && additional.messageId == current.id && additional.sessionId == current.sessionId)
                 coordinator.generateAdditional(current.sessionId, current.id, additional.anchorId, narrator, originGeneration)
@@ -188,7 +188,7 @@ internal class DesktopChatVoiceRuntime(
     suspend fun deleteVoice(expected: GeneratedVoiceMessage) = guarded { gate.withNormalOperation {
         mutateMessage(expected.sessionId, expected.messageId) {
             check(repository.get(expected.id) == expected) { "录音已变化；请重新确认" }
-            repository.delete(expected.id)?.let { releaseIfUnreferenced(it.audioPath) }
+            repository.deleteExpected(expected).let { releaseIfUnreferenced(it.audioPath) }
             mutableNotice.value = "已删除所选录音"
         }
     } }

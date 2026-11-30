@@ -28,6 +28,53 @@ class DesktopChatVoiceRuntimeTest {
         canonicalVoiceCounter(delete = false, changed = false)
     }
 
+    @Test fun `canonical public voice B survives regeneration response arriving after replacement`() = runBlocking {
+        lateCanonicalVoiceCounter(remove = false)
+    }
+
+    @Test fun `removed canonical recording is not resurrected by late regeneration response`() = runBlocking {
+        lateCanonicalVoiceCounter(remove = true)
+    }
+
+    private suspend fun lateCanonicalVoiceCounter(remove: Boolean) {
+        Fixture().use { f ->
+            f.seed(); f.enqueue(); f.done(f.runtime.generate(f.message, "alice"))
+            assertNotNull(withContext(Dispatchers.IO) { f.server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS) })
+            val captured = f.repo.listForSession(f.session.id).single()
+            val peer = captured.copy(characterName = "Independent late B")
+            val releaseResponse = java.util.concurrent.CountDownLatch(1)
+            f.server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    check(releaseResponse.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                    return MockResponse().setHeader("Content-Type", "audio/mpeg")
+                        .setBody(Buffer().write(fishPreviewMp3()))
+                }
+            }
+            try {
+                val task = assertNotNull(f.runtime.generate(f.message, "alice", replace = captured,
+                    editedTaggedText = "replacement"))
+                assertNotNull(withContext(Dispatchers.IO) { f.server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS) })
+                if (remove) f.storage.deleteEntity<GeneratedVoiceMessage>("generated_voice_messages", captured.id, requireSuccess = true)
+                else f.storage.saveEntity("generated_voice_messages", peer.id, peer, GeneratedVoiceMessage.serializer())
+                releaseResponse.countDown()
+                f.done(task)
+                val durable = f.repo.readDurable(captured.id)
+                val fresh = VoiceMessageRepository(JsonFileStorage(f.root), strictReads = true).get(captured.id)
+                if (remove) {
+                    assertEquals(JsonFileStorage.EntityReadResult.Missing, durable)
+                    assertNull(fresh)
+                } else {
+                    assertEquals(peer, (durable as JsonFileStorage.EntityReadResult.Valid).value)
+                    assertEquals(peer, fresh)
+                }
+                assertTrue(Files.isRegularFile(Path.of(captured.audioPath)))
+                assertEquals(2, f.server.requestCount)
+                assertNotNull(f.runtime.coordinator.batches.value.singleOrNull { it.id == task &&
+                    it.phase == VoiceGenerationPhase.FAILED })
+            } finally { releaseResponse.countDown() }
+        }
+    }
+
     private suspend fun canonicalVoiceCounter(delete: Boolean, changed: Boolean) {
         Fixture().use { f ->
             f.seed(); f.enqueue(); f.done(f.runtime.generate(f.message, "alice"))

@@ -192,14 +192,18 @@ internal class DesktopFishGenerationCoordinator(
         retained
     }
 
-    private suspend fun persistPublishedVoice(voice: GeneratedVoiceMessage, expected: ChatMessage) =
+    private suspend fun persistPublishedVoice(voice: GeneratedVoiceMessage, expected: ChatMessage,
+        replacing: GeneratedVoiceMessage? = null) =
         chatRepository.withLockedMessageSnapshot(voice.sessionId, voice.messageId) { current ->
         val version = sourceVersion(expected, current, voice.messageVersionId)
         voice.anchorId?.let { anchor ->
             check(voiceRepository.ensureAnchorsForVersion(current, version.id, version.content)
                 .any { it.anchor.id == anchor }) { "语音来源片段已变化" }
         }
-        try { voiceRepository.save(voice) }
+        try {
+            if (replacing == null) voiceRepository.save(voice)
+            else voiceRepository.replaceExpected(replacing, voice)
+        }
         catch (error: Exception) {
             // A post-write failure is not proof of no commit. Confirm exact durable bytes before
             // admitting success; unknown/different records preserve audio and fail visibly.
@@ -308,7 +312,8 @@ internal class DesktopFishGenerationCoordinator(
         )
     }
 
-    fun regenerate(voiceId: String, editedTaggedText: String, originGeneration: Long = foregroundGeneration.get()): String {
+    fun regenerate(voiceId: String, editedTaggedText: String, originGeneration: Long = foregroundGeneration.get(),
+        expected: GeneratedVoiceMessage? = null): String {
         mutableFeedback.value = null
         val batchId = UUID.randomUUID().toString()
         val screenGeneration = originGeneration
@@ -323,6 +328,7 @@ internal class DesktopFishGenerationCoordinator(
         )
         val job = launchVoiceJob(batchId) {
                 val existing = voiceRepository.get(voiceId) ?: error("语音消息不存在")
+                check(expected == null || existing == expected) { "录音已变化，请重新确认" }
                 updateBatch(batchId) {
                     it.copy(sessionId = existing.sessionId, messageId = existing.messageId)
                 }
@@ -386,7 +392,7 @@ internal class DesktopFishGenerationCoordinator(
                 )
                 try {
                     currentCoroutineContext().ensureActive()
-                    withContext(NonCancellable) { persistPublishedVoice(replacement, context.message) }
+                    withContext(NonCancellable) { persistPublishedVoice(replacement, context.message, replacing = existing) }
                 } catch (error: Throwable) {
                     releaseArtifact(audio.path)
                     throw error
@@ -510,7 +516,7 @@ internal class DesktopFishGenerationCoordinator(
             val existing = voiceRepository.get(voiceId) ?: return@launch
             cancelAndJoinForMessage(existing.sessionId, existing.messageId)
             playback.stop()
-            voiceRepository.delete(voiceId)?.let { releaseArtifact(it.audioPath) }
+            voiceRepository.deleteExpected(existing).let { releaseArtifact(it.audioPath) }
         }
     }
 

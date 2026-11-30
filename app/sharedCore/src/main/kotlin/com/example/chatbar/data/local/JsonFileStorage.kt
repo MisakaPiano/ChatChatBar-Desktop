@@ -810,22 +810,24 @@ class JsonFileStorage(
     }
 
     internal suspend fun <T : Any> saveEntityUncachedGuarded(
-        entityType: String, id: String, value: T, serializer: KSerializer<T>, acceptsExisting: (T) -> Boolean
+        entityType: String, id: String, value: T, serializer: KSerializer<T>, requireExisting: Boolean = false, acceptsExisting: (T) -> Boolean
     ) = mutexFor(entityType).withLock {
         withContext(Dispatchers.IO) {
             val file = entityFile(entityType, id)
             val existing = readGuardedExisting(file, entityType, serializer)
+            check(!requireExisting || existing != null) { "原记录已不存在，未改动存储" }
             check(existing == null || acceptsExisting(existing)) { "消息存储键属于其他记录，未覆盖原件" }
             writeJsonFile(file, value, serializer)
         }
     }
 
     internal suspend fun <T : Any> deleteEntityUncachedGuarded(
-        entityType: String, id: String, serializer: KSerializer<T>, acceptsExisting: (T) -> Boolean
+        entityType: String, id: String, serializer: KSerializer<T>, requireExisting: Boolean = false, acceptsExisting: (T) -> Boolean
     ) = mutexFor(entityType).withLock {
         withContext(Dispatchers.IO) {
             val file = entityFile(entityType, id)
             val existing = readGuardedExisting(file, entityType, serializer)
+            check(!requireExisting || existing != null) { "原记录已不存在，未改动存储" }
             check(existing == null || acceptsExisting(existing)) { "消息存储键属于其他记录，未删除原件" }
             if (existing != null) Files.delete(file.toPath())
         }

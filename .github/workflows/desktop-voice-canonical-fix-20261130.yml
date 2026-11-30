@@ -1,0 +1,63 @@
+name: Desktop voice canonical fix regression
+on:
+  push:
+    branches: [codex/desktop-voice-canonical-fix-20261130]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: desktop-voice-canonical-fix-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - run: git config --global core.longpaths true
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Bind exact source and canonical synthetic temporary path
+        shell: pwsh
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP 'ccb-voice-canonical-counter'
+          New-Item -ItemType Directory -Path $folder | Out-Null
+          Add-Type 'using System.Text; using System.Runtime.InteropServices; public static class VoiceCounterPath { [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)] public static extern uint GetLongPathName(string path, StringBuilder result, uint size); }'
+          $buffer = New-Object System.Text.StringBuilder 32768
+          if ([VoiceCounterPath]::GetLongPathName($folder, $buffer, 32768) -eq 0) { throw 'SYNTHETIC_NATIVE_PATH_UNCONFIRMED' }
+          "TEMP=$buffer" >> $env:GITHUB_ENV
+          "TMP=$buffer" >> $env:GITHUB_ENV
+          New-Item -ItemType Directory -Path 'voice-review' | Out-Null
+          git rev-parse HEAD | Set-Content 'voice-review/source.txt'
+          git rev-parse 'HEAD^{tree}' | Set-Content 'voice-review/tree.txt'
+      - name: Verify original counters late publication and nearby voice admission
+        working-directory: app
+        run: >-
+          .\gradlew.bat :desktopApp:test
+          --tests 'com.example.chatbar.desktop.DesktopChatVoiceRuntimeTest'
+          --tests 'com.example.chatbar.desktop.DesktopVoiceMutationAdmissionTest'
+          --tests 'com.example.chatbar.desktop.DesktopVoiceRepositoryAdmissionTest'
+          --tests 'com.example.chatbar.desktop.DesktopFishGenerationTest'
+          -PdesktopTestHeadless=true --no-daemon --stacktrace
+      - name: Verify shared voice persistence and guarded message-storage callers
+        working-directory: app
+        run: >-
+          .\gradlew.bat :sharedCore:test
+          --tests 'com.example.chatbar.domain.voice.VoiceRepositoryPersistenceTest'
+          --tests 'com.example.chatbar.domain.voice.VoiceMessageVersionPolicyTest'
+          --tests 'com.example.chatbar.data.repository.ChatMessageOwnerScopeTest'
+          -PdesktopTestHeadless=true --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-voice-canonical-fix
+          path: |
+            voice-review/
+            app/desktopApp/build/test-results/test/
+            app/sharedCore/build/test-results/test/

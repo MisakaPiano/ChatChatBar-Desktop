@@ -82,7 +82,18 @@ class VoiceMessageRepository(
 
     suspend fun get(id: String): GeneratedVoiceMessage? {
         initialize()
-        return _voices.value.firstOrNull { it.id == id }
+        if (!strictReads) {
+            return _voices.value.firstOrNull { it.id == id }
+        }
+        return withDataAccess {
+            when (val observed = readDurable(id)) {
+                is JsonFileStorage.EntityReadResult.Valid -> observed.value.also {
+                    check(it.id == id && it.sessionId.isNotBlank() && it.messageId.isNotBlank())
+                }
+                JsonFileStorage.EntityReadResult.Missing -> null
+                else -> error("Voice record cannot be read safely")
+            }
+        }
     }
 
     /** Deletion proof for one explicitly owned artifact, never a permissive cached inventory.
@@ -233,6 +244,35 @@ class VoiceMessageRepository(
     }
 
     suspend fun replace(voice: GeneratedVoiceMessage) = save(voice)
+
+    /** Explicit replacement must still own the exact durable recording captured before synthesis. */
+    suspend fun replaceExpected(expected: GeneratedVoiceMessage, replacement: GeneratedVoiceMessage) = withDataAccess {
+        require(replacement.id == expected.id && replacement.sessionId == expected.sessionId &&
+            replacement.messageId == expected.messageId)
+        ensureInitializedLocked()
+        if (strictReads) {
+            storage.saveEntityUncachedGuarded(VOICE_TYPE, expected.id, replacement,
+                GeneratedVoiceMessage.serializer(), requireExisting = true) { it == expected }
+        } else {
+            check(_voices.value.firstOrNull { it.id == expected.id } == expected)
+            storage.saveEntity(VOICE_TYPE, replacement.id, replacement, GeneratedVoiceMessage.serializer())
+        }
+        _voices.value = _voices.value.filterNot { it.id == expected.id } + replacement
+    }
+
+    /** Compare and delete under the same storage lock used by public entity writes. */
+    suspend fun deleteExpected(expected: GeneratedVoiceMessage): GeneratedVoiceMessage = withDataAccess {
+        ensureInitializedLocked()
+        if (strictReads) {
+            storage.deleteEntityUncachedGuarded(VOICE_TYPE, expected.id,
+                GeneratedVoiceMessage.serializer(), requireExisting = true) { it == expected }
+        } else {
+            check(_voices.value.firstOrNull { it.id == expected.id } == expected)
+            storage.deleteEntity<GeneratedVoiceMessage>(VOICE_TYPE, expected.id, requireSuccess = true)
+        }
+        _voices.value = _voices.value.filterNot { it.id == expected.id }
+        expected
+    }
 
     suspend fun delete(id: String): GeneratedVoiceMessage? = withDataAccess {
         ensureInitializedLocked()
