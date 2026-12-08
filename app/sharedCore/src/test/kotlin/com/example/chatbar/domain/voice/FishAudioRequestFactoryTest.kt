@@ -39,7 +39,7 @@ class FishAudioRequestFactoryTest {
         val request = FishAudioRequestFactory.tts(
             baseUrl = "https://api.fish.audio",
             apiKey = "fish-key",
-            modelId = FishAudioTtsModels.S2_1_PRO_FREE,
+            modelId = FishAudioTtsModels.S3_PRO_FREE,
             referenceId = "voice-reference",
             text = "[happy]你好"
         )
@@ -52,7 +52,7 @@ class FishAudioRequestFactoryTest {
 
         assertEquals("/v1/tts", request.url.encodedPath)
         assertEquals("Bearer fish-key", request.header("Authorization"))
-        assertEquals(FishAudioTtsModels.S2_1_PRO_FREE, request.header("model"))
+        assertEquals(FishAudioTtsModels.S3_PRO_FREE, request.header("model"))
         assertEquals("audio/mpeg", request.header("Accept"))
         assertEquals("voice-reference", payload.referenceId)
         assertEquals("[happy]你好", payload.text)
@@ -60,6 +60,23 @@ class FishAudioRequestFactoryTest {
         assertEquals(44_100, payload.sampleRate)
         assertEquals(64, payload.mp3Bitrate)
         assertEquals("normal", payload.latency)
+    }
+
+    @Test
+    fun `unknown and blank model never reach provider default`() {
+        for (id in listOf("", " ", "unknown", "s3-pro-free ")) {
+            assertThrows(IllegalArgumentException::class.java) {
+                FishAudioRequestFactory.tts("https://fixture.invalid", "synthetic", id, "reference", "text")
+            }
+        }
+    }
+
+    @Test
+    fun `explicit paid and legacy IDs are serialized exactly without factory migration`() {
+        for (id in listOf("s3-pro", "drama-3", "s2.1-pro", "s2-pro", "s1", "s2.1-pro-free")) {
+            val request = FishAudioRequestFactory.tts("https://fixture.invalid", "synthetic", id, "reference", "text")
+            assertEquals(id, request.header("model"))
+        }
     }
 
     @Test

@@ -40,7 +40,7 @@ class DesktopFishPreviewUsageTest {
             val frozen = f.transport.captureCall()
             f.accounts.select(DesktopAccountService.FISH, f.b)
             val text = "  private-preview🙂  "
-            val clip = withContext(frozen) { f.transport.generate("private-reference", text, "s2.1-pro-free", f.store) }
+            val clip = withContext(frozen) { f.transport.generate("private-reference", text, "s3-pro-free", f.store) }
             val wire = assertNotNull(f.server.takeRequest(1, TimeUnit.SECONDS))
             assertEquals("Bearer synthetic-key-a", wire.getHeader("Authorization"))
             val row = f.latest().single()
@@ -82,7 +82,7 @@ class DesktopFishPreviewUsageTest {
         for (code in listOf(401, 403, 200)) Fixture().use { f ->
             f.server.enqueue(MockResponse().setResponseCode(code).setHeader("Content-Type", "audio/mpeg")
                 .setHeader("Retry-After", "0").setBody("private-invalid-audio"))
-            assertFails { f.transport.generate("voice", "hello", "s2.1-pro-free", f.store) }
+            assertFails { f.transport.generate("voice", "hello", "s3-pro-free", f.store) }
             assertEquals(1, f.server.requestCount)
             val row = f.latest().single()
             assertEquals(DesktopUsageOutcome.FAILED, row.outcome); assertEquals(code, row.media?.httpStatus)
@@ -91,7 +91,7 @@ class DesktopFishPreviewUsageTest {
         Fixture().use { f ->
             assertFails { f.transport.generate("voice", "hello", "paid-model", f.store) }
             f.transport.closeAndDrain()
-            assertFails { f.transport.generate("voice", "hello", "s2.1-pro-free", f.store) }
+            assertFails { f.transport.generate("voice", "hello", "s3-pro-free", f.store) }
             assertEquals(0, f.server.requestCount); assertTrue(f.rows.isEmpty()); assertTrue(f.diagnostics.entries.value.isEmpty())
         }
     }
@@ -99,7 +99,7 @@ class DesktopFishPreviewUsageTest {
     @Test fun `dispatched preview cancellation drains before terminal capture and log clear does not erase usage`() = runBlocking {
         Fixture().use { f ->
             f.server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
-            val job = launch { f.transport.generate("voice", "hello", "s2.1-pro-free", f.store) }
+            val job = launch { f.transport.generate("voice", "hello", "s3-pro-free", f.store) }
             assertNotNull(withContext(Dispatchers.IO) { f.server.takeRequest(5, TimeUnit.SECONDS) })
             f.diagnostics.clear("voice-preview")
             withTimeout(5000) { job.cancelAndJoin() }
@@ -110,7 +110,7 @@ class DesktopFishPreviewUsageTest {
         }
         Fixture(sinkFailure = true).use { f ->
             f.server.enqueue(f.audio())
-            val clip = f.transport.generate("voice", "hello", "s2.1-pro-free", f.store)
+            val clip = f.transport.generate("voice", "hello", "s3-pro-free", f.store)
             assertTrue(Files.size(clip) > 0); assertEquals(1, f.server.requestCount)
             assertEquals(DesktopTaskStatus.COMPLETED, f.diagnostics.entries.value.single().status)
             assertNotNull(f.diagnostics.entries.value.single().error); assertTrue(f.rows.isEmpty())

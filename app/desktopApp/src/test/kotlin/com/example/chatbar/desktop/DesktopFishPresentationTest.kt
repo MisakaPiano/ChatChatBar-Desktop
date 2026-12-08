@@ -186,7 +186,7 @@ class DesktopFishPresentationTest {
                 assertEquals(1, scene.nodes().count { it.label("Fish Audio") })
                 assertFalse(scene.nodes().any { it.label("语音与朗读 · Fish Audio") })
                 for (label in listOf("设置 / 替换 Fish 密钥", "清除 Fish 密钥",
-                    "Fish TTS 模型 · s2.1-pro-free ▾", "语音翻译 / 标签模型 · 不可用 · stale-ref ▾",
+                    "Fish TTS 模型 · s3-pro-free · 免费（公平使用限制） ▾", "语音翻译 / 标签模型 · 不可用 · stale-ref ▾",
                     "已选模型不可用；不会自动替换", "保存全局设置", "放弃设置更改")) {
                     assertTrue(scene.nodes().any { it.label(label) }, "Missing voice control: $label")
                 }
@@ -247,7 +247,7 @@ class DesktopFishPresentationTest {
                 val saved = container.settingsRepository.getAppSettings()
                 assertTrue(saved.audiobookModeEnabled)
                 assertEquals("stale-ref", saved.voiceTagModelId)
-                assertEquals(FishAudioTtsModels.S2_1_PRO_FREE, saved.fishAudioTtsModelId)
+                assertEquals(FishAudioTtsModels.S3_PRO_FREE, saved.fishAudioTtsModelId)
             } finally { scene.close() }
         }
     }

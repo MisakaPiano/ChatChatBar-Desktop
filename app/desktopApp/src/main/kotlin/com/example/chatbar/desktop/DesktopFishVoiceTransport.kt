@@ -13,7 +13,7 @@ import okhttp3.*
 import okio.BufferedSink
 
 /** Explicit formal synthesis adapter. Reuses official serialization; never accepts a sample URL.
- * This engineering slice authorizes only the time-bounded free profile, no paid fallback.
+ * Uses the exact explicitly selected model; no missing, unknown or paid fallback.
  */
 internal class DesktopFishVoiceTransport(
     private val credentials: DesktopFishAudioCredentials,
@@ -41,8 +41,7 @@ internal class DesktopFishVoiceTransport(
         voiceId: String, onRetry: (Int, Long) -> Unit = { _, _ -> },
         onProgress: (FishAudioDownloadProgress.Downloading) -> Unit = {},
     ): FishAudioStoredAudio = DesktopFishTtsAdmission.slots.withPermit {
-        check(modelId == FishAudioTtsModels.S2_1_PRO_FREE) { "仅免费模型已获授权；收费或失效模型不会被替换" }
-        check(!today().isAfter(LocalDate.of(2026, 11, 30))) { "免费资格需要重新核验；未发送请求" }
+        DesktopFishModelPolicy.synthesis(modelId, today())
         require(referenceId.isNotBlank() && referenceId.length <= 256 && text.isNotBlank())
         val credential = try { credentials.currentCall() } catch (_: Exception) { error("Fish 安全凭据不可用") }
         val key = credential.read()?.takeIf(String::isNotBlank) ?: error("Fish 安全凭据不可用")

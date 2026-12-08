@@ -29,9 +29,9 @@ class DesktopVoiceTtsAdmissionTest {
         val preview = DesktopFishPreviewTransport(credentials, OkHttpClient(), server.url("/").toString().trimEnd('/'))
         val previews = List(3) { DesktopFishPreviewStore() }
         val jobs = (0..2).map { n -> async(Dispatchers.IO) {
-            formal.synthesize("s2.1-pro-free", "reference", "synthetic", "session", "artifact-$n")
+            formal.synthesize("s3-pro-free", "reference", "synthetic", "session", "artifact-$n")
         } } + (0..2).map { n -> async(Dispatchers.IO) {
-            preview.generate("reference", "synthetic", "s2.1-pro-free", previews[n]); null
+            preview.generate("reference", "synthetic", "s3-pro-free", previews[n]); null
         } }
         try {
             assertTrue(withContext(Dispatchers.IO) { entered.await(5, TimeUnit.SECONDS) })

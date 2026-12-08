@@ -197,7 +197,7 @@ class DesktopFishGenerationTest {
             assertEquals(2, f.voices.listForCurrentVersion(f.message).size)
             assertEquals(0, f.textCalls); assertEquals(0, f.output.plays)
             val request = f.server.takeRequest(1, TimeUnit.SECONDS)!!
-            assertEquals("s2.1-pro-free", request.getHeader("model")); assertTrue(request.body.readUtf8().contains("\"reference_id\":\"reference\""))
+            assertEquals("s3-pro-free", request.getHeader("model")); assertTrue(request.body.readUtf8().contains("\"reference_id\":\"reference\""))
             assertEquals(2, VoiceMessageRepository(JsonFileStorage(f.root), strictReads = true).listForSession(f.session.id).size)
         }
     }
@@ -275,16 +275,16 @@ class DesktopFishGenerationTest {
         }
     }
 
-    @Test fun `paid stale and expired free profile never send requests`() = runBlocking {
+    @Test fun `unknown legacy unpriced and retired models never send requests`() = runBlocking {
         Fixture().use { f ->
             f.seed()
-            for (model in listOf("missing", "s2.1-pro")) {
+            for (model in listOf("", "missing", "s2.1-pro-free")) {
                 f.settings.updateAppSettings { it.copy(fishAudioTtsModelId = model) }
                 f.done(f.coordinator.generateWhole(f.session.id, f.message.id))
             }
             val expired = DesktopFishVoiceTransport(f.credentials, f.store, OkHttpClient(), f.server.url("/").toString(),
-                today = { LocalDate.of(2026, 12, 1) })
-            try { assertFails { expired.synthesize("s2.1-pro-free", "reference", "hi", f.session.id, "expired") } }
+                today = { LocalDate.of(2027, 1, 1) })
+            try { assertFails { expired.synthesize("s1", "reference", "hi", f.session.id, "expired") } }
             finally { expired.closeAndDrain() }
             assertEquals(0, f.server.requestCount); assertEquals(0, f.textCalls)
         }

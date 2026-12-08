@@ -42,7 +42,7 @@ class DesktopFishMediaUsageTest {
             val text = "  synthetic-private-text🙂  "
             val parent = DesktopUsageContext(DesktopUsageSource.CHAT, taskId = "batch", sessionId = "session", cardId = "card", subjectId = "message")
             val result = withContext(DesktopUsageParent(parent) + f.credentials.captureCall()) {
-                f.transport.synthesize(FishAudioTtsModels.S2_1_PRO_FREE, "synthetic-private-reference", text, "session", "voice",
+                f.transport.synthesize(FishAudioTtsModels.S3_PRO_FREE, "synthetic-private-reference", text, "session", "voice",
                     onRetry = { _, _ -> f.accounts.select(DesktopAccountService.FISH, f.accountB) })
             }
             assertEquals(2, f.server.requestCount)
@@ -84,7 +84,7 @@ class DesktopFishMediaUsageTest {
         for (accepted in listOf(false, true)) Fixture().use { f ->
             f.server.enqueue(if (accepted) MockResponse().setHeader("Content-Type", "audio/mpeg").setBody("synthetic-private-invalid-mp3")
                 else MockResponse().setResponseCode(401).setBody("synthetic-private-rejection"))
-            assertFails { f.transport.synthesize(FishAudioTtsModels.S2_1_PRO_FREE, "reference", "hello", "session", "voice") }
+            assertFails { f.transport.synthesize(FishAudioTtsModels.S3_PRO_FREE, "reference", "hello", "session", "voice") }
             assertEquals(1, f.server.requestCount)
             val row = f.rows().single()
             assertEquals(DesktopUsageOutcome.FAILED, row.outcome)
@@ -98,7 +98,7 @@ class DesktopFishMediaUsageTest {
         Fixture().use { f ->
             f.server.enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "60"))
             val waiting = CompletableDeferred<Unit>()
-            val job = launch { f.transport.synthesize(FishAudioTtsModels.S2_1_PRO_FREE, "reference", "hello", "session", "voice",
+            val job = launch { f.transport.synthesize(FishAudioTtsModels.S3_PRO_FREE, "reference", "hello", "session", "voice",
                 onRetry = { _, _ -> waiting.complete(Unit) }) }
             withTimeout(5000) { waiting.await() }
             f.diagnostics.clear("session"); job.cancelAndJoin()
@@ -112,7 +112,7 @@ class DesktopFishMediaUsageTest {
     @Test fun `actual dispatched cancellation drains its callback before recording terminal unknown response`() = runBlocking {
         Fixture().use { f ->
             f.server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
-            val job = launch { f.transport.synthesize(FishAudioTtsModels.S2_1_PRO_FREE, "reference", "hello", "session", "voice") }
+            val job = launch { f.transport.synthesize(FishAudioTtsModels.S3_PRO_FREE, "reference", "hello", "session", "voice") }
             withContext(Dispatchers.IO) { assertNotNull(f.server.takeRequest(5, TimeUnit.SECONDS)) }
             withTimeout(5000) { job.cancelAndJoin() }
             assertEquals(1, f.server.requestCount)
@@ -127,7 +127,7 @@ class DesktopFishMediaUsageTest {
         Fixture().use { f ->
             assertFails { f.transport.synthesize("synthetic-paid-model", "reference", "hello", "session", "voice") }
             f.transport.closeAndDrain()
-            assertFails { f.transport.synthesize(FishAudioTtsModels.S2_1_PRO_FREE, "reference", "hello", "session", "voice") }
+            assertFails { f.transport.synthesize(FishAudioTtsModels.S3_PRO_FREE, "reference", "hello", "session", "voice") }
             assertEquals(0, f.server.requestCount); assertTrue(f.diagnostics.entries.value.isEmpty()); assertTrue(f.rows().isEmpty())
         }
     }
@@ -135,7 +135,7 @@ class DesktopFishMediaUsageTest {
     @Test fun `numeric capture failure stays visible without failing or replaying the original successful TTS`() = runBlocking {
         Fixture { error("synthetic-private-statistics-failure") }.use { f ->
             f.server.enqueue(f.audio())
-            val audio = f.transport.synthesize(FishAudioTtsModels.S2_1_PRO_FREE, "reference", "hello", "session", "voice")
+            val audio = f.transport.synthesize(FishAudioTtsModels.S3_PRO_FREE, "reference", "hello", "session", "voice")
             assertTrue(audio.byteLength > 0); assertEquals(1, f.server.requestCount)
             val log = f.diagnostics.entries.value.single()
             assertEquals(DesktopTaskStatus.COMPLETED, log.status)

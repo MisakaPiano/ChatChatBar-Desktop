@@ -1,0 +1,71 @@
+name: Desktop Fish official model selection alignment
+on:
+  push:
+    branches: [codex/desktop-fish-official-models-20261208]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: desktop-fish-official-models-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - run: git config --global core.longpaths true
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Bind exact source and canonical synthetic temporary path
+        shell: pwsh
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP 'ccb-fish-model-alignment'
+          New-Item -ItemType Directory -Path $folder | Out-Null
+          Add-Type 'using System.Text; using System.Runtime.InteropServices; public static class FishModelPath { [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)] public static extern uint GetLongPathName(string path, StringBuilder result, uint size); }'
+          $buffer = New-Object System.Text.StringBuilder 32768
+          if ([FishModelPath]::GetLongPathName($folder, $buffer, 32768) -eq 0) { throw 'SYNTHETIC_NATIVE_PATH_UNCONFIRMED' }
+          "TEMP=$buffer" >> $env:GITHUB_ENV
+          "TMP=$buffer" >> $env:GITHUB_ENV
+          New-Item -ItemType Directory -Path 'fish-model-review' | Out-Null
+          git rev-parse HEAD | Set-Content 'fish-model-review/source.txt'
+          git rev-parse 'HEAD^{tree}' | Set-Content 'fish-model-review/tree.txt'
+      - name: Verify actual chat and preview facades with synthetic HTTP only
+        working-directory: app
+        run: >-
+          .\gradlew.bat :desktopApp:test
+          --tests 'com.example.chatbar.desktop.DesktopFishModelAlignmentTest'
+          --tests 'com.example.chatbar.desktop.DesktopFishGenerationTest'
+          --tests 'com.example.chatbar.desktop.DesktopChatVoiceRuntimeTest'
+          --tests 'com.example.chatbar.desktop.DesktopFishPreviewTest'
+          --tests 'com.example.chatbar.desktop.DesktopFishRejectedRetryTest'
+          --tests 'com.example.chatbar.desktop.DesktopFishPreviewRejectedRetryTest'
+          --tests 'com.example.chatbar.desktop.DesktopFishMediaUsageTest'
+          --tests 'com.example.chatbar.desktop.DesktopFishPreviewUsageTest'
+          --tests 'com.example.chatbar.desktop.DesktopFishPresentationTest'
+          --tests 'com.example.chatbar.desktop.DesktopFishSettingsBindingTest'
+          --tests 'com.example.chatbar.desktop.DesktopVoiceTtsAdmissionTest'
+          -PdesktopTestHeadless=true --no-daemon --stacktrace
+      - name: Verify exact headers and compatible saved defaults
+        working-directory: app
+        run: >-
+          .\gradlew.bat :sharedCore:test
+          --tests 'com.example.chatbar.domain.voice.FishAudioRequestFactoryTest'
+          --tests 'com.example.chatbar.domain.voice.FishAudioSharedContractTest'
+          --tests 'com.example.chatbar.domain.voice.VoiceGenerationPolicyTest'
+          --tests 'com.example.chatbar.data.repository.AppSettingsSerializationTest'
+          -PdesktopTestHeadless=true --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-fish-official-models-synthetic
+          path: |
+            fish-model-review/
+            app/desktopApp/build/test-results/test/
+            app/sharedCore/build/test-results/test/

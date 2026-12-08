@@ -20,7 +20,7 @@ internal data class DesktopFishPreviewState(
 internal class DesktopFishPreviewRuntime(
     private val transport: DesktopFishPreviewTransport,
     private val output: DesktopAudioOutput = DesktopWindowsAudioOutput(),
-    private val model: () -> String = { "s2.1-pro-free" },
+    private val model: () -> String = { com.example.chatbar.domain.voice.FishAudioTtsModels.S3_PRO_FREE },
     private val stores: () -> DesktopFishPreviewStore = { DesktopFishPreviewStore() },
     private val failureObserver: (Exception) -> Unit = {},
     private val samples: DesktopFishSampleTransport = DesktopFishSampleTransport(),
@@ -65,8 +65,8 @@ internal class DesktopFishPreviewRuntime(
             val credential = runCatching { transport.captureCall() }
             submit { withContext(credential.getOrThrow() + DesktopUsageParent(usageContext)) {
             val selectedModel = model()
-            if (selectedModel != "s2.1-pro-free") {
-                mutable.value = DesktopFishPreviewState(message = "当前模型未获免费预览授权；请明确选择 s2.1-pro-free，不会自动替换")
+            if (selectedModel != com.example.chatbar.domain.voice.FishAudioTtsModels.S3_PRO_FREE) {
+                mutable.value = DesktopFishPreviewState(message = "生成试听仅使用 s3-pro-free；原配置已保留，请明确选择，不会自动替换")
                 return@withContext
             }
             check(text.isNotBlank() && text.codePointCount(0, text.length) <= 120) { "请输入 1–120 字的预览文本" }

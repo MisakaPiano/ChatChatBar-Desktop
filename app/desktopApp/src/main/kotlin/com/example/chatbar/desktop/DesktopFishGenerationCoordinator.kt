@@ -139,11 +139,7 @@ internal class DesktopFishGenerationCoordinator(
             operationGate.withNormalOperation { withContext(credential.getOrThrow()) { block() } }
         }
     }
-    private fun strictFishModel(model: String): String {
-        require(model in FishAudioTtsModels.supported) { "所选 Fish 模型已失效；不会自动替换" }
-        require(model == FishAudioTtsModels.S2_1_PRO_FREE) { "收费 Fish 模型尚未获得本轮授权" }
-        return model
-    }
+    private fun strictFishModel(model: String): String = DesktopFishModelPolicy.synthesis(model)
     private suspend fun <T> networkWork(batchId: String, sessionId: String, cardId: String, messageId: String,
         block: suspend () -> T): T = withContext(DesktopUsageParent(DesktopUsageContext(
             DesktopUsageSource.CHAT, taskId = batchId, sessionId = sessionId, cardId = cardId, subjectId = messageId))) { block() }
