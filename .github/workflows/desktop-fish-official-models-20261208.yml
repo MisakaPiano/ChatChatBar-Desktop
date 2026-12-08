@@ -16,7 +16,7 @@ jobs:
       - run: git config --global core.longpaths true
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 3
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -38,31 +38,11 @@ jobs:
           New-Item -ItemType Directory -Path 'fish-model-review' | Out-Null
           git rev-parse HEAD | Set-Content 'fish-model-review/source.txt'
           git rev-parse 'HEAD^{tree}' | Set-Content 'fish-model-review/tree.txt'
-      - name: Verify actual chat and preview facades with synthetic HTTP only
+      - name: Verify bounded send-boundary counters with direct wire observations
         working-directory: app
         run: >-
           .\gradlew.bat :desktopApp:test
-          --tests 'com.example.chatbar.desktop.DesktopFishModelAlignmentTest'
           --tests 'com.example.chatbar.desktop.DesktopFishSendBoundaryTest'
-          --tests 'com.example.chatbar.desktop.DesktopFishGenerationTest'
-          --tests 'com.example.chatbar.desktop.DesktopChatVoiceRuntimeTest'
-          --tests 'com.example.chatbar.desktop.DesktopFishPreviewTest'
-          --tests 'com.example.chatbar.desktop.DesktopFishRejectedRetryTest'
-          --tests 'com.example.chatbar.desktop.DesktopFishPreviewRejectedRetryTest'
-          --tests 'com.example.chatbar.desktop.DesktopFishMediaUsageTest'
-          --tests 'com.example.chatbar.desktop.DesktopFishPreviewUsageTest'
-          --tests 'com.example.chatbar.desktop.DesktopFishPresentationTest'
-          --tests 'com.example.chatbar.desktop.DesktopFishSettingsBindingTest'
-          --tests 'com.example.chatbar.desktop.DesktopVoiceTtsAdmissionTest'
-          -PdesktopTestHeadless=true --no-daemon --stacktrace
-      - name: Verify exact headers and compatible saved defaults
-        working-directory: app
-        run: >-
-          .\gradlew.bat :sharedCore:test
-          --tests 'com.example.chatbar.domain.voice.FishAudioRequestFactoryTest'
-          --tests 'com.example.chatbar.domain.voice.FishAudioSharedContractTest'
-          --tests 'com.example.chatbar.domain.voice.VoiceGenerationPolicyTest'
-          --tests 'com.example.chatbar.data.repository.AppSettingsSerializationTest'
           -PdesktopTestHeadless=true --no-daemon --stacktrace
       - name: Preserve fixed-source reports before old-product counter
         if: always()

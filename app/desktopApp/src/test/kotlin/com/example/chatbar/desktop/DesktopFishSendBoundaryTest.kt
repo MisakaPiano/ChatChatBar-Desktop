@@ -28,6 +28,13 @@ class DesktopFishSendBoundaryTest {
         }
     }
 
+    private fun received(server: MockWebServer): List<RecordedRequest> =
+        List(server.requestCount) { assertNotNull(server.takeRequest(1, TimeUnit.SECONDS)) }
+
+    private fun observe(case: String, requests: List<RecordedRequest>) {
+        println("FISH_SEND_BOUNDARY|$case|${requests.size}|${requests.joinToString(",") { it.getHeader("model").orEmpty() }}")
+    }
+
     @Test fun `queued first S1 send rechecks retirement before HTTP`() = runBlocking {
         val entered = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
@@ -46,9 +53,11 @@ class DesktopFishSendBoundaryTest {
                 assertEquals(0, f.server.requestCount)
                 f.day.set(LocalDate.of(2027, 1, 1)); release.complete(Unit)
                 val error = withTimeout(5_000) { pending.await() }.exceptionOrNull()
+                val requests = received(f.server)
+                observe("queued-first", requests)
+                assertEquals(0, requests.size)
                 assertNotNull(error)
                 assertTrue(error.message.orEmpty().contains("S1"))
-                assertEquals(0, f.server.requestCount)
             } finally { release.complete(Unit) }
         }
     }
@@ -57,15 +66,17 @@ class DesktopFishSendBoundaryTest {
         Fixture().use { f ->
             f.server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "0"))
             f.server.enqueue(f.audio())
-            val error = assertFails {
+            val outcome = runCatching {
                 f.transport.synthesize("s1", "reference", "hello", "session", "voice", onRetry = { attempt, _ ->
                     assertEquals(1, attempt)
                     f.day.set(LocalDate.of(2027, 1, 1))
                 })
             }
-            assertTrue(error.message.orEmpty().contains("S1"))
-            assertEquals(1, f.server.requestCount)
-            assertEquals("s1", assertNotNull(f.server.takeRequest(1, TimeUnit.SECONDS)).getHeader("model"))
+            val requests = received(f.server)
+            observe("cross-cutoff-retry", requests)
+            assertEquals(1, requests.size)
+            assertEquals("s1", requests.single().getHeader("model"))
+            assertTrue(assertNotNull(outcome.exceptionOrNull()).message.orEmpty().contains("S1"))
             assertNull(f.server.takeRequest(100, TimeUnit.MILLISECONDS))
         }
     }
@@ -75,9 +86,10 @@ class DesktopFishSendBoundaryTest {
             f.server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "0"))
             f.server.enqueue(f.audio())
             assertTrue(f.transport.synthesize("s1", "reference", "hello", "session", "voice").byteLength > 0)
-            assertEquals(2, f.server.requestCount)
-            val first = assertNotNull(f.server.takeRequest(1, TimeUnit.SECONDS))
-            val second = assertNotNull(f.server.takeRequest(1, TimeUnit.SECONDS))
+            val requests = received(f.server)
+            observe("same-day-S1", requests)
+            assertEquals(2, requests.size)
+            val (first, second) = requests
             assertEquals("s1", first.getHeader("model")); assertEquals("s1", second.getHeader("model"))
             assertEquals(first.body.readUtf8(), second.body.readUtf8())
         }
@@ -98,9 +110,10 @@ class DesktopFishSendBoundaryTest {
             }
             f.done(f.runtime.generate(f.message, "alice"))
             assertEquals(1, f.repo.listForSession(f.session.id).size)
-            assertEquals(2, f.server.requestCount)
-            val first = assertNotNull(f.server.takeRequest(1, TimeUnit.SECONDS))
-            val second = assertNotNull(f.server.takeRequest(1, TimeUnit.SECONDS))
+            val requestsReceived = received(f.server)
+            observe("chat-free-cross-cutoff", requestsReceived)
+            assertEquals(2, requestsReceived.size)
+            val (first, second) = requestsReceived
             assertEquals("s3-pro-free", first.getHeader("model"))
             assertEquals("s3-pro-free", second.getHeader("model"))
             assertEquals(first.body.readUtf8(), second.body.readUtf8())
