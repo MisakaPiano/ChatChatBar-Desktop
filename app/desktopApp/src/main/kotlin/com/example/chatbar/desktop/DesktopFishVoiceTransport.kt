@@ -24,6 +24,7 @@ internal class DesktopFishVoiceTransport(
     private val diagnostics: DesktopTransportDiagnosticsOwner? = null,
 ) {
     private class Attempt(val exchanges: AtomicInteger = AtomicInteger())
+    private class ModelAdmissionRejected(cause: IllegalArgumentException) : IOException(cause.message, cause)
     private val client = client.newBuilder().dispatcher(Dispatcher()).connectionPool(ConnectionPool())
         .retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false)
         .authenticator(Authenticator.NONE).proxyAuthenticator(Authenticator.NONE)
@@ -31,6 +32,10 @@ internal class DesktopFishVoiceTransport(
         .addNetworkInterceptor { chain ->
             val attempt = checkNotNull(chain.request().tag(Attempt::class.java))
             if (attempt.exchanges.incrementAndGet() != 1) throw IOException("禁止重复语音请求")
+            // Dispatcher queues and rejected-response backoff may cross model retirement.
+            // Check the frozen wire header immediately before every actual HTTP exchange.
+            try { DesktopFishModelPolicy.synthesis(chain.request().header("model").orEmpty(), today()) }
+            catch (rejected: IllegalArgumentException) { throw ModelAdmissionRejected(rejected) }
             chain.proceed(chain.request())
         }.build()
     private val lock = Any()
@@ -80,7 +85,8 @@ internal class DesktopFishVoiceTransport(
                 fun failure(): Throwable = IllegalStateException("Fish 语音网络失败；未自动重放")
                 try { media?.attemptStarted(request); call.enqueue(object : Callback {
                     override fun onFailure(call: Call, e: IOException) {
-                        try { if (continuation.isActive) continuation.resumeWith(Result.failure(failure())) } finally { finish() }
+                        try { if (continuation.isActive) continuation.resumeWith(Result.failure(
+                            if (e is ModelAdmissionRejected) e else failure())) } finally { finish() }
                     }
                     override fun onResponse(call: Call, response: Response) {
                         try { response.use { result ->

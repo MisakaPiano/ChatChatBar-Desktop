@@ -15,6 +15,8 @@ jobs:
     steps:
       - run: git config --global core.longpaths true
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -41,6 +43,7 @@ jobs:
         run: >-
           .\gradlew.bat :desktopApp:test
           --tests 'com.example.chatbar.desktop.DesktopFishModelAlignmentTest'
+          --tests 'com.example.chatbar.desktop.DesktopFishSendBoundaryTest'
           --tests 'com.example.chatbar.desktop.DesktopFishGenerationTest'
           --tests 'com.example.chatbar.desktop.DesktopChatVoiceRuntimeTest'
           --tests 'com.example.chatbar.desktop.DesktopFishPreviewTest'
@@ -61,11 +64,56 @@ jobs:
           --tests 'com.example.chatbar.domain.voice.VoiceGenerationPolicyTest'
           --tests 'com.example.chatbar.data.repository.AppSettingsSerializationTest'
           -PdesktopTestHeadless=true --no-daemon --stacktrace
+      - name: Preserve fixed-source reports before old-product counter
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($module in @('desktopApp', 'sharedCore')) {
+            $reports = "app/$module/build/test-results/test"
+            if (Test-Path $reports) {
+              New-Item -ItemType Directory -Path "fish-model-review/fixed/$module" -Force | Out-Null
+              Copy-Item "$reports/TEST-*.xml" "fish-model-review/fixed/$module/"
+            }
+          }
+          $classes = @(Get-ChildItem app/desktopApp/build/classes/kotlin/test -Recurse -Filter 'DesktopFishSendBoundaryTest*.class' |
+            Sort-Object FullName | ForEach-Object { [ordered]@{ file = $_.Name; sha256 = (Get-FileHash $_.FullName).Hash } })
+          $classes | ConvertTo-Json -Depth 4 | Set-Content fish-model-review/fixed-test-classes.json
+      - name: Reproduce two send-boundary failures against exact original product
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $path = 'app/desktopApp/src/main/kotlin/com/example/chatbar/desktop/DesktopFishVoiceTransport.kt'
+          python -c "import pathlib,subprocess; p='$path'; pathlib.Path(p).write_bytes(subprocess.check_output(['git','show','cad333f2e47c06ca8192839c774382275fcb030a:'+p]))"
+          if ($LASTEXITCODE -ne 0) { throw 'BASELINE_SOURCE_NOT_READ' }
+          $actualBlob = git hash-object $path
+          $expectedBlob = git rev-parse "cad333f2e47c06ca8192839c774382275fcb030a:$path"
+          if ($actualBlob -cne $expectedBlob) { throw 'BASELINE_PRODUCT_BLOB_MISMATCH' }
+          git diff --exit-code cad333f2e47c06ca8192839c774382275fcb030a -- app/desktopApp/src/main app/sharedCore/src/main
+          if ($LASTEXITCODE -ne 0) { throw 'BASELINE_PRODUCTION_DIFF' }
+          $actualBlob | Set-Content fish-model-review/baseline-transport-blob.txt
+          Push-Location app
+          try {
+            .\gradlew.bat :desktopApp:test --tests 'com.example.chatbar.desktop.DesktopFishSendBoundaryTest' -PdesktopTestHeadless=true --no-daemon --stacktrace
+            $baselineExit = $LASTEXITCODE
+          } finally { Pop-Location }
+          New-Item -ItemType Directory -Path fish-model-review/baseline -Force | Out-Null
+          Copy-Item app/desktopApp/build/test-results/test/TEST-com.example.chatbar.desktop.DesktopFishSendBoundaryTest.xml fish-model-review/baseline/
+          [xml]$xml = Get-Content fish-model-review/baseline/TEST-com.example.chatbar.desktop.DesktopFishSendBoundaryTest.xml -Raw
+          if ($baselineExit -eq 0 -or $xml.testsuite.tests -ne '4' -or $xml.testsuite.failures -ne '2' -or $xml.testsuite.errors -ne '0' -or $xml.testsuite.skipped -ne '0') { throw 'BASELINE_EXPECTED_TWO_FAILURES_NOT_REPRODUCED' }
+          $failed = @($xml.testsuite.testcase | Where-Object { $_.failure } | ForEach-Object { $_.name })
+          if ($failed.Count -ne 2 -or -not ($failed | Where-Object { $_ -like 'queued first S1 send*' }) -or -not ($failed | Where-Object { $_ -like 'S1 rejected before retirement*' })) { throw 'BASELINE_FAILURE_METHODS_MISMATCH' }
+          $after = @(Get-ChildItem app/desktopApp/build/classes/kotlin/test -Recurse -Filter 'DesktopFishSendBoundaryTest*.class' |
+            Sort-Object FullName | ForEach-Object { [ordered]@{ file = $_.Name; sha256 = (Get-FileHash $_.FullName).Hash } })
+          $after | ConvertTo-Json -Depth 4 | Set-Content fish-model-review/baseline-test-classes.json
+          $before = Get-Content fish-model-review/fixed-test-classes.json -Raw | ConvertFrom-Json
+          if (($before | ConvertTo-Json -Compress) -cne ($after | ConvertTo-Json -Compress)) { throw 'COUNTER_TEST_BYTECODE_CHANGED' }
+          git checkout HEAD -- $path
+          @{ baselineExit = $baselineExit; tests = 4; targetFailures = 2; normalControls = 2; sameTestBytecode = $true; productBase = 'cad333f2e47c06ca8192839c774382275fcb030a' } |
+            ConvertTo-Json | Set-Content fish-model-review/baseline-result.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: desktop-fish-official-models-synthetic
           path: |
             fish-model-review/
-            app/desktopApp/build/test-results/test/
-            app/sharedCore/build/test-results/test/
