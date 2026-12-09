@@ -47,7 +47,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: raw-migration-journal-host-original
+          name: raw-migration-journal-central-original
           path: |
             app/app/build/raw-migration-evidence/
             app/app/build/test-results/testDebugUnitTest/
