@@ -268,12 +268,14 @@ class ChatSearchEntryHostUiTest {
 
     @Test @Config(sdk = [34])
     fun imeFrameAlreadyWaitingCannotStealSearchAndNormalFollowingStillWorks() {
+        // Start the ordinary entry at the synthetic saved latest anchor. The existing
+        // bottom button scrolls its loaded window; it does not promise to load all history.
+        runBlocking { app.chatRepository.updateScrollPosition(ChatScrollPosition("s", "m329", scrollOffset = 0, capturedAt = 2)) }
         val vm = showChatWithImeObservation()
         val state = actualListState()
         val bytes = messageBytes()
         var held: ImeFrameGate? = null
         try {
-            rule.onNodeWithContentDescription("跳到底部").performClick()
             waitText("Ordinary line 329")
             rule.waitForIdle()
             assertTrue(state.layoutInfo.visibleItemsInfo.any { it.key == "m329" })
