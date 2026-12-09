@@ -10,7 +10,7 @@ permissions:
   contents: read
 jobs:
   format-fixed:
-    if: ${{ !contains(github.event.head_commit.message, '[space-only]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[space-only]') && !contains(github.event.head_commit.message, '[platform-only]') }}
     env:
       R13_REUSE_SHARED_TEN: '48343031523:16304324601'
     runs-on: ubuntu-latest
@@ -57,7 +57,7 @@ jobs:
             product/app/app/build/test-results/testLanPreviewUnitTest/TEST-*.xml
           if-no-files-found: warn
   space-fixed:
-    if: ${{ !contains(github.event.head_commit.message, '[format-only]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[format-only]') && !contains(github.event.head_commit.message, '[platform-only]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -88,4 +88,41 @@ jobs:
         with:
           name: r13-space-fixed-originals
           path: ${{ runner.temp }}/r13-space.*/
+          if-no-files-found: warn
+
+  platform-fixed:
+    if: ${{ contains(github.event.head_commit.message, '[platform-only]') }}
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - name: Enable Windows long paths before checkout
+        run: git config --global core.longpaths true
+      - uses: actions/checkout@v4
+        with:
+          ref: 3cf67f21f8bdb436919f21a7ba715298fbd1094d
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-36 build-tools;36.0.0
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compile both actual platform entries from the fixed combined product
+        working-directory: app
+        run: |
+          $sourceSha = git rev-parse HEAD
+          if ($sourceSha -ne '3cf67f21f8bdb436919f21a7ba715298fbd1094d') { throw 'Unexpected source' }
+          if (git status --porcelain) { throw 'Dirty source' }
+          .\gradlew.bat :desktopApp:compileKotlin :app:compileLanPreviewKotlin '-PlanSyncPreviewSeries=next' '-PlanSyncPreviewCode=87' '-Pkotlin.daemon.jvmargs=-Xmx4g' --no-daemon --max-workers=1 --no-parallel --console=plain --stacktrace 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/r13-platform-3cf.log"
+          $compileExit = $LASTEXITCODE
+          if ($compileExit -ne 0) { exit $compileExit }
+          if (git status --porcelain) { throw 'Source changed during compile' }
+          @{ source=$sourceSha; targets=@(':desktopApp:compileKotlin',':app:compileLanPreviewKotlin'); exitCode=$compileExit; os='Windows'; scope='Compilation only; no package, signature, installation or device acceptance' } | ConvertTo-Json -Depth 4 | Set-Content "$env:RUNNER_TEMP/r13-platform-3cf.json" -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r13-platform-3cf-compile-originals
+          path: ${{ runner.temp }}/r13-platform-3cf.*
           if-no-files-found: warn
