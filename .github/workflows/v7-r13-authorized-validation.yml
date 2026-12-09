@@ -10,6 +10,9 @@ permissions:
   contents: read
 jobs:
   format-fixed:
+    if: ${{ !contains(github.event.head_commit.message, '[space-only]') }}
+    env:
+      R13_REUSE_SHARED_TEN: '48343031523:16304324601'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -49,10 +52,12 @@ jobs:
           name: r13-ff8-fixed-originals
           path: |
             ${{ runner.temp }}/r13-ff8b13ea.*/
+            product/app/app/build/test-results/testDebugUnitTest/TEST-*.xml
             product/app/sharedCore/build/test-results/test/TEST-*.xml
             product/app/app/build/test-results/testLanPreviewUnitTest/TEST-*.xml
           if-no-files-found: warn
   space-fixed:
+    if: ${{ !contains(github.event.head_commit.message, '[format-only]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

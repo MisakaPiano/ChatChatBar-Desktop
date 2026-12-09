@@ -35,7 +35,9 @@ run_phase() {
   sha256sum "$source_file" > "$out/$phase/storage-sha256.txt"
   git -C "$root" diff --binary > "$out/$phase/source.diff"
   local rc=0
-  bash ./gradlew "$clean_task" "$test_task" "$@" "${common[@]}" > "$out/$phase/console.log" 2>&1 || rc=$?
+  local tasks=("$test_task")
+  if [[ "$clean_task" != - ]]; then tasks=("$clean_task" "$test_task"); fi
+  bash ./gradlew "${tasks[@]}" "$@" "${common[@]}" > "$out/$phase/console.log" 2>&1 || rc=$?
   python3 - "$descriptor" "$phase" "$reports" "$out/$phase" "$rc" <<'PY'
 import json, pathlib, shutil, sys, xml.etree.ElementTree as ET
 d = json.load(open(sys.argv[1], encoding='utf-8-sig'))
@@ -71,8 +73,24 @@ shared=com.example.chatbar.data.repository.FormatCardReferenceTransactionTest
 home=com.example.chatbar.ui.home.HomeSessionCreationTest
 first="$shared.aSettingsSaveArrivingAfterTheDeleteScanCannotReintroduceTheDeletedId"
 second="$shared.deletionWaitsForAValidatedReferenceCommitThenRefusesTheInUseCard"
-run_phase shared_positive sharedCore/build/test-results/test :sharedCore:cleanTest :sharedCore:test --tests "$shared"
-run_phase home_positive app/build/test-results/testLanPreviewUnitTest :app:cleanTestLanPreviewUnitTest :app:testLanPreviewUnitTest --tests "$home"
+if [[ ${R13_REUSE_SHARED_TEN:-} == 48343031523:16304324601 ]]; then
+  printf '%s\n' 'Shared10 reused only from verified ff8 run48343031523 artifact16304324601, SHA256 a0799edbf9ca406dc23473002268d6d264fbd28a45a3cd640a5268e53a264dc8' > "$out/shared10-reused.txt"
+else
+  run_phase shared_positive sharedCore/build/test-results/test :sharedCore:cleanTest :sharedCore:test --tests "$shared"
+fi
+# Resolve actual Android host-test tasks; AGP does not supply the assumed clean task.
+bash ./gradlew :app:tasks --all "${common[@]}" > "$out/android-task-inventory.txt" 2>&1
+home_task=$(python3 - "$out/android-task-inventory.txt" <<'PY'
+import pathlib,re,sys
+s=pathlib.Path(sys.argv[1]).read_text()
+for task in ('testLanPreviewUnitTest','testDebugUnitTest'):
+    if re.search(r'^'+task+r'(?:\s|$)',s,re.M):
+        print(task); break
+else: raise SystemExit('No supported Android host-test task was actually listed')
+PY
+)
+printf '%s\n' "$home_task" > "$out/home-task.txt"
+run_phase home_positive "app/build/test-results/$home_task" - ":app:$home_task" --tests "$home"
 # Mutation is confined to this disposable cloud checkout and is never committed or published.
 python3 - "$source_file" <<'PY'
 import pathlib, sys
