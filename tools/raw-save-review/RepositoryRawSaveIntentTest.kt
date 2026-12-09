@@ -81,7 +81,7 @@ class RepositoryRawSaveIntentTest {
         assertNull(raw.getValue("entries").jsonArray.single().jsonObject["futureEntry"])
     }
 
-    @Test fun unreadableOrdinarySaveRefusesButActualExplicitOverwriteCanRecoverWarmIdentity(): Unit = runBlocking {
+    @Test fun unreadableOrdinarySaveRefusesAndOverwriteDoesNotInventAReadableTarget(): Unit = runBlocking {
         val f = Fixture()
         val known = WorldBook("book", "Known book", entries = listOf(WorldBookEntry("entry", content = "known")), createdAt = 1)
         f.books.save(known)
@@ -92,7 +92,16 @@ class RepositoryRawSaveIntentTest {
         assertTrue("An ordinary edit cannot discard unreadable original data", failed is IOException)
         assertArrayEquals(broken, file.readBytes())
         val transfer = WorldBookTransferService(f.books, f.storage.json)
-        transfer.overwrite("book", WorldBookPackage(book = known.copy(entries = listOf(WorldBookEntry("recovered", content = "explicit replacement")))))
+        // This entry point reloads the target from disk, rather than trusting a
+        // cached title/identity. It must not invent a target after an unreadable
+        // record. Readable import-overwrite is covered by its separate test.
+        assertTrue(runCatching { transfer.overwrite("book", WorldBookPackage(book = known)) }.isFailure)
+        assertArrayEquals(broken, file.readBytes())
+        // The existing explicit storage replacement primitive remains usable by
+        // a caller which already supplies the complete replacement identity.
+        // This is an internal API control, not a UI recovery claim.
+        f.storage.saveEntity("world_books", "book",
+            known.copy(entries = listOf(WorldBookEntry("recovered", content = "explicit replacement"))), WorldBook.serializer())
         assertEquals("explicit replacement", f.books.getById("book", requireReadable = true)!!.entries.single().content)
     }
 
