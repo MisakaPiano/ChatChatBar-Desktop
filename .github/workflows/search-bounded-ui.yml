@@ -1,0 +1,72 @@
+name: Search bounded actual Compose follow-up
+on:
+  push:
+    branches: [validation/android-search-bounded-ui-20261210]
+permissions:
+  contents: read
+jobs:
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CHATBAR_SUPABASE_URL: https://synthetic.invalid
+      CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exact product and bounded test-only harness
+        run: |
+          mkdir -p "$RUNNER_TEMP/bounded-ui"
+          cp tools/chat-search-review/* "$RUNNER_TEMP/bounded-ui/"
+          git fetch --no-tags --depth=1 origin 238e44558e131da6d9002ba36a6cf465a8cf08e1
+          git checkout --detach 238e44558e131da6d9002ba36a6cf465a8cf08e1
+          mkdir -p tools/chat-search-review
+          cp "$RUNNER_TEMP/bounded-ui/"* tools/chat-search-review/
+          python3 tools/chat-search-review/prepare-review.py 238e44558e131da6d9002ba36a6cf465a8cf08e1
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+      - name: Compile once and verify selection atomicity and cancellation
+        working-directory: app
+        run: |
+          chmod +x gradlew
+          timeout --signal=TERM --kill-after=20s 12m ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.validation.SelectionAtomicityReviewTest -PreviewCase=preflight --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+      - name: Real Compose cases, fresh test JVM and bounded outcome per case
+        working-directory: app
+        run: |
+          for method in targetDeletedAfterWindowLoadBeforeLayoutDoesNotHangOrLoseDraft staleHomeResultRestoresSavedViewportAndDisposalDoesNotReplaceIt leavingPendingHomeJumpKeepsDurableViewport homeMagnifierFindsOldBodyAndRoutesIntoTheActualChatScreen inChatMagnifierScopesSearchAndCanLocateTheSameResultAgain layoutTimeoutRestoresPreSearchViewportAndPreservesFiles overlappingJumpsWithStreamingAndInsetsKeepNewTargetAndResumePaging inFlightStreamCancellationRestoresExactViewportCaptureAndAutomaticPaging imeFrameAlreadyWaitingCannotStealSearchAndNormalFollowingStillWorks; do
+            echo "START $method"
+            case_dir="app/build/bounded-reports/$method"
+            mkdir -p "$case_dir"
+            python3 ../tools/chat-search-review/watch-case.py "$case_dir" &
+            task_watchdog=$!
+            set +e
+            timeout --signal=TERM --kill-after=20s 180s ./gradlew :app:testDebugUnitTest --tests "com.example.chatbar.validation.ChatSearchReviewHostUiTest.$method" "-PreviewCase=$method" --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace > "$case_dir/gradle.log" 2>&1
+            task_result=$?
+            kill "$task_watchdog" 2>/dev/null || true
+            wait "$task_watchdog" 2>/dev/null || true
+            set -e
+            echo "$task_result" > "$case_dir/actual-exit-code.txt"
+            echo "END $method exit=$task_result"
+            if [ "$task_result" -ne 0 ]; then tail -n 35 "$case_dir/gradle.log"; exit "$task_result"; fi
+          done
+      - name: Preserve exact source and all partial outcomes
+        if: always()
+        run: |
+          mkdir -p app/app/build/search-ui-evidence
+          git rev-parse HEAD > app/app/build/search-ui-evidence/source-sha.txt
+          git diff -- app/app/src/main > app/app/build/search-ui-evidence/main-source-diff.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: search-bounded-ui-original
+          path: |
+            app/app/build/search-ui-evidence/
+            app/app/build/bounded-reports/
