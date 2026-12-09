@@ -14,7 +14,7 @@ jobs:
           - tag: old
             product: 3a310c97cd5f9723a60b5000181938c96b859359
           - tag: fixed
-            product: d8a954d0b62c13d0ebf21f797caba3bd08145cea
+            product: efb386b697f5be445424f31c3486d785c75a5176
     continue-on-error: ${{ matrix.tag == 'old' }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -56,7 +56,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: preset-selection-attach-${{ matrix.tag }}-original
+          name: preset-selection-assets-${{ matrix.tag }}-original
           path: |
             app/app/build/preset-selection-evidence/
             app/app/build/test-results/testDebugUnitTest/
