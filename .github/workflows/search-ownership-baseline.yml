@@ -1,0 +1,57 @@
+name: Search overlapping owner reproduction
+on:
+  push:
+    branches: [validation/android-search-ownership-20261210]
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CHATBAR_SUPABASE_URL: https://synthetic.invalid
+      CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
+    steps:
+      - uses: actions/checkout@v4
+      - name: Freeze synthetic tests then checkout exact upstream
+        run: |
+          mkdir -p "$RUNNER_TEMP/r07"
+          cp tools/chat-search-ownership/* "$RUNNER_TEMP/r07/"
+          git fetch --no-tags --depth=1 origin fab26df6e1fdc1fb673606f5aae0dc9cf895d1dd
+          git checkout --detach fab26df6e1fdc1fb673606f5aae0dc9cf895d1dd
+          mkdir -p tools/chat-search-ownership
+          cp "$RUNNER_TEMP/r07/"* tools/chat-search-ownership/
+          python3 tools/chat-search-ownership/prepare-baseline.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+      - name: Actual fixed-fab ownership counterexamples and normal controls
+        id: tests
+        continue-on-error: true
+        working-directory: app
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.domain.chat.ChatSearchOwnershipReviewTest --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+      - name: Record actual source and raw test outcome
+        if: always()
+        run: |
+          mkdir -p app/app/build/owner-evidence
+          git rev-parse HEAD > app/app/build/owner-evidence/source-sha.txt
+          git diff -- app/app/src/main > app/app/build/owner-evidence/main-source-diff.txt
+          echo '${{ steps.tests.outcome }}' > app/app/build/owner-evidence/gradle-outcome.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: search-owner-baseline-original
+          path: |
+            app/app/build/owner-evidence/
+            app/app/build/test-results/testDebugUnitTest/
+            app/app/build/reports/tests/testDebugUnitTest/
