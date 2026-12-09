@@ -6,7 +6,7 @@ root=Path(".");sources=list(Path("app/app/src/main").rglob("*.kt"));before={str(
 build=Path("app/app/build.gradle.kts");s=build.read_text();assert "android {" in s
 s=s.replace("android {", "android {\n    testOptions { unitTests.isIncludeAndroidResources = true }", 1)
 s += "\ndependencies { testImplementation(libs.androidx.compose.ui.test.junit4); testImplementation(libs.androidx.test.core) }\n"
-s += 'tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach { maxHeapSize = "2g"; testLogging { events("failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL } }\n'
+s += 'tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach { maxHeapSize = "2g"; systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2"); testLogging { events("failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL } }\n'
 build.write_text(s)
 dest=Path("app/app/src/test/java/com/example/chatbar/validation/ChatSearchEntryHostUiTest.kt");dest.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile("tools/chat-search-host-ui/ChatSearchEntryHostUiTest.kt",dest)
 assert all(hashlib.sha256(Path(p).read_bytes()).hexdigest()==h for p,h in before.items())
