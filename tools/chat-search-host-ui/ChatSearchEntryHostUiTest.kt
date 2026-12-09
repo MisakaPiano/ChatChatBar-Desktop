@@ -74,7 +74,7 @@ class ChatSearchEntryHostUiTest {
         runBlocking {
             app.settingsRepository.saveAppSettings(AppSettings(defaultModelId = "offline-model"))
             app.jsonFileStorage.saveEntity("model_configs", "offline-model",
-                ModelConfig("offline-model", "Synthetic offline", "https://synthetic.invalid/v1", "", "offline-model"), ModelConfig.serializer())
+                ModelConfig("offline-model", "Synthetic offline", "https://synthetic.invalid/v1", "", "offline-model", createdAt = 1), ModelConfig.serializer())
             app.jsonFileStorage.saveEntity("character_cards", "card", CharacterCard("card", "Synthetic card",
                 greeting = "Synthetic greeting", editMode = CharacterEditMode.FREEFORM,
                 freeformCharacterText = "Synthetic local fixture", createdAt = 1, updatedAt = 1), CharacterCard.serializer())
