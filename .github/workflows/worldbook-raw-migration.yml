@@ -37,7 +37,7 @@ jobs:
         working-directory: app
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.domain.card.WorldBookRawPublicationTest --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.domain.card.WorldBookRawPublicationTest.journalRollbackRestoresOriginalBytesAndRemovesNewSeparateBook --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
       - name: Preserve actual originals
         if: always()
         run: |
@@ -47,7 +47,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: raw-migration-publication-boundaries-original
+          name: raw-migration-journal-host-original
           path: |
             app/app/build/raw-migration-evidence/
             app/app/build/test-results/testDebugUnitTest/

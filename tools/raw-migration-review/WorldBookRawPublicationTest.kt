@@ -18,6 +18,11 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implements
+import org.robolectric.annotation.Implementation
+import java.io.FileDescriptor
+import java.util.Collections
+import java.util.IdentityHashMap
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [34], manifest = Config.NONE)
@@ -107,8 +112,31 @@ class WorldBookRawPublicationTest {
         assertNotNull(f.objectAt("character_cards", "bound").getValue("characters").jsonArray.single().jsonObject["futurePerson"])
     }
 
-    @Test fun journalRollbackRestoresOriginalBytesAndRemovesNewSeparateBook(): Unit = runBlocking {
+    /** Host substitutes only unavailable directory fsync syscalls. All journal
+     * capture, entity publication and recovery file operations remain real. */
+    @Implements(android.system.Os::class)
+    class DirectorySyncOnlyOs {
+        companion object {
+            val descriptors = Collections.synchronizedMap(IdentityHashMap<FileDescriptor, String>())
+            val synced = Collections.synchronizedList(mutableListOf<String>())
+            @JvmStatic @Implementation fun open(path: String, flags: Int, mode: Int): FileDescriptor {
+                require(File(path).isDirectory && flags == android.system.OsConstants.O_RDONLY && mode == 0)
+                return FileDescriptor().also { descriptors[it] = path }
+            }
+            @JvmStatic @Implementation fun fsync(fd: FileDescriptor) {
+                synced += requireNotNull(descriptors[fd])
+            }
+            @JvmStatic @Implementation fun close(fd: FileDescriptor) {
+                requireNotNull(descriptors.remove(fd))
+            }
+        }
+    }
+
+    @Test
+    @Config(shadows = [DirectorySyncOnlyOs::class])
+    fun journalRollbackRestoresOriginalBytesAndRemovesNewSeparateBook(): Unit = runBlocking {
         val f = Fixture()
+        DirectorySyncOnlyOs.synced.clear(); DirectorySyncOnlyOs.descriptors.clear()
         val card = f.file("character_cards", "card").apply { writeText("""{"id":"card","name":"Card","createdAt":1,"updatedAt":1,
           "futureRoot":{"raw":2e+05},"characterBook":{"id":"inline","name":"Inline","createdAt":1,"updatedAt":1,
           "entries":[{"id":"e","content":"content","futureEntry":{"keep":true}}]}}""") }
@@ -130,5 +158,7 @@ class WorldBookRawPublicationTest {
         assertFalse(f.file("world_books", "inline").exists())
         assertNotNull(f.cards.getById("card", requireReadable = true)!!.characterBook)
         assertTrue(File(f.root, ".entity-representation-staging").listFiles().orEmpty().isEmpty())
+        assertTrue(DirectorySyncOnlyOs.synced.any { it.startsWith(f.root.canonicalPath) })
+        assertTrue(DirectorySyncOnlyOs.descriptors.isEmpty())
     }
 }
