@@ -1,0 +1,63 @@
+name: Preset resolved world-book selection
+on:
+  push:
+    branches: [validation/android-preset-resolved-worldbook-20261210]
+permissions:
+  contents: read
+jobs:
+  selected:
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - tag: old
+            product: 3a310c97cd5f9723a60b5000181938c96b859359
+          - tag: fixed
+            product: cb82b0053666e780953b4955778c3610b025430f
+    continue-on-error: ${{ matrix.tag == 'old' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      CHATBAR_SUPABASE_URL: https://synthetic.invalid
+      CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preserve tests and checkout exact source
+        run: |
+          cp -R tools/preset-selection "$RUNNER_TEMP/preset-selection"
+          git fetch --no-tags --depth=1 origin ${{ matrix.product }}
+          git checkout --detach ${{ matrix.product }}
+          mkdir -p tools
+          cp -R "$RUNNER_TEMP/preset-selection" tools/
+          python3 tools/preset-selection/prepare-preset-selection.py ${{ matrix.product }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+      - name: Actual preset catalog, transfer and chat world-book activation
+        working-directory: app
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.domain.card.PresetDependencySelectionTest --tests com.example.chatbar.domain.card.PresetCharacterDependenciesTest --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+      - name: Keep exact originals
+        if: always()
+        run: |
+          mkdir -p app/app/build/preset-selection-evidence
+          git rev-parse HEAD > app/app/build/preset-selection-evidence/source-sha.txt
+          git diff -- app/app/src/main > app/app/build/preset-selection-evidence/main-source-diff.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: preset-selection-${{ matrix.tag }}-original
+          path: |
+            app/app/build/preset-selection-evidence/
+            app/app/build/test-results/testDebugUnitTest/
+            app/app/build/reports/tests/testDebugUnitTest/
