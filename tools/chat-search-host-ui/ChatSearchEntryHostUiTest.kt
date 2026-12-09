@@ -228,7 +228,13 @@ class ChatSearchEntryHostUiTest {
             if (held) gate.unlock()
             rule.mainClock.autoAdvance = true
         }
-        rule.waitUntil(15_000) { ShadowToast.getTextOfLatestToast()?.toString()?.contains("无法定位") == true }
+        try {
+            rule.waitForIdle()
+            awaitVm { ShadowToast.getTextOfLatestToast()?.toString()?.contains("无法定位") == true }
+        } finally {
+            note("stage=feedback-observed; latestToast=${ShadowToast.getTextOfLatestToast()}; targetInVm=${vm.messages.value.any { it.id == "m0" }}; pageLoading=${vm.messagePageLoading.value}")
+            hierarchy("feedback-final-state")
+        }
         confirmDraft(); hierarchy("deleted-target")
         rule.onNodeWithContentDescription("搜索此会话").assertExists()
         note("PASS actual target deletion after window load before resumed layout; failure feedback and draft retained")
