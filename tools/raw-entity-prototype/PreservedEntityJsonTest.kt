@@ -11,6 +11,7 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import kotlinx.coroutines.CancellationException
 
 class PreservedEntityJsonTest {
     @get:Rule val temp = TemporaryFolder()
@@ -135,6 +136,37 @@ class PreservedEntityJsonTest {
         val card = CharacterCard("card", "Card", createdAt = 1, updatedAt = 1)
         val result = temp.newFile()
         assertTrue(runCatching { result.outputStream().use { PreservedEntityJson.rewrite(source, it, card, card.copy(name = "Edited"), CharacterCard.serializer(), json) } }.exceptionOrNull() is IllegalArgumentException)
+        assertArrayEquals(before, source.readBytes())
+    }
+
+    @Test fun cancellationAfterActualReadProgressLeavesSourceAndNoPublishedOutput() {
+        val source = file(card(extra = ",\"large\":\"${"x".repeat(400_000)}\""))
+        val before = source.readBytes()
+        val current = json.decodeFromString(CharacterCard.serializer(), source.readText())
+        val result = temp.newFile(); var checks = 0
+        val error = runCatching { result.outputStream().use {
+            PreservedEntityJson.rewrite(source, it, current, current.copy(name = "Edit"), CharacterCard.serializer(), json) {
+                if (++checks == 3) throw CancellationException("synthetic after actual read chunks")
+            }
+        } }.exceptionOrNull()
+        assertTrue(error is CancellationException)
+        assertEquals(3, checks)
+        assertEquals(0L, result.length())
+        assertArrayEquals(before, source.readBytes())
+    }
+
+    @Test fun cancellationDuringStagingDoesNotTouchTheSource() {
+        val source = file(card(extra = ",\"large\":\"${"x".repeat(400_000)}\""))
+        val before = source.readBytes()
+        val current = json.decodeFromString(CharacterCard.serializer(), source.readText())
+        val result = temp.newFile()
+        val error = runCatching { result.outputStream().use {
+            PreservedEntityJson.rewrite(source, it, current, current.copy(name = "Edit"), CharacterCard.serializer(), json) {
+                if (result.length() > 0) throw CancellationException("synthetic during stage")
+            }
+        } }.exceptionOrNull()
+        assertTrue(error is CancellationException)
+        assertTrue(result.length() > 0)
         assertArrayEquals(before, source.readBytes())
     }
 }

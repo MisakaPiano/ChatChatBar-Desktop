@@ -21,12 +21,13 @@ import kotlinx.serialization.json.*
 @OptIn(ExperimentalSerializationApi::class)
 internal object PreservedEntityJson {
     fun <T> rewrite(source: File, output: OutputStream, current: T, planned: T,
-                    serializer: KSerializer<T>, json: Json) {
+                    serializer: KSerializer<T>, json: Json, checkActive: () -> Unit = {}) {
+        checkActive()
         val before = json.encodeToJsonElement(serializer, current)
         val after = json.encodeToJsonElement(serializer, planned)
-        val node = Parser(source, json).use { it.root(serializer.descriptor) }
+        val node = Parser(source, json, checkActive).use { it.root(serializer.descriptor) }
         RandomAccessFile(source, "r").use { file ->
-            val render = Renderer(file, output, json)
+            val render = Renderer(file, output, json, checkActive)
             render.copy(0, node.start)
             render.value(node, serializer.descriptor, before, after)
             render.copy(node.end, file.length())
@@ -34,12 +35,13 @@ internal object PreservedEntityJson {
     }
 
     fun copyField(source: File, field: String, descriptor: SerialDescriptor,
-                  output: OutputStream, json: Json) {
-        val root = Parser(source, json).use { it.root(descriptor) }
+                  output: OutputStream, json: Json, checkActive: () -> Unit = {}) {
+        checkActive()
+        val root = Parser(source, json, checkActive).use { it.root(descriptor) }
         val fields = requireNotNull(root.members).filter { it.logical == field || it.name == field }
         require(fields.size == 1) { "原字段不唯一或缺失，原记录已保留" }
         RandomAccessFile(source, "r").use { file ->
-            Renderer(file, output, json).copy(fields.single().value.start, fields.single().value.end)
+            Renderer(file, output, json, checkActive).copy(fields.single().value.start, fields.single().value.end)
         }
     }
 
@@ -52,7 +54,7 @@ internal object PreservedEntityJson {
             items?.any { it.hasUnknown() } == true
     }
 
-    private class Parser(source: File, val json: Json) : AutoCloseable {
+    private class Parser(source: File, val json: Json, val checkActive: () -> Unit = {}) : AutoCloseable {
         private val input: InputStream = BufferedInputStream(source.inputStream(), 65536)
         private var next = input.read()
         private var position = 0L
@@ -76,9 +78,10 @@ internal object PreservedEntityJson {
                 0xf0 -> { utf8Remaining = 3; utf8Min = 0x90 }
                 in 0xf1..0xf3 -> utf8Remaining = 3
                 0xf4 -> { utf8Remaining = 3; utf8Max = 0x8f }
-                else -> error("JSON UTF-8 损坏，原记录已保留")
+                else -> throw IllegalArgumentException("JSON UTF-8 损坏，原记录已保留")
             }
             next = input.read(); position++
+            if (position % 65536L == 0L) checkActive()
             return b
         }
         private fun spaces() { while (next == 32 || next == 9 || next == 10 || next == 13) take() }
@@ -199,18 +202,23 @@ internal object PreservedEntityJson {
         }
     }
 
-    private class Renderer(val file: RandomAccessFile, val output: OutputStream, val json: Json) {
+    private class Renderer(val file: RandomAccessFile, val output: OutputStream, val json: Json,
+                           val checkActive: () -> Unit = {}) {
         private val buffer = ByteArray(65536)
         fun copy(start: Long, end: Long) {
             file.seek(start); var remaining = end - start
             require(remaining >= 0)
             while (remaining > 0) {
+                checkActive()
                 val count = file.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
                 require(count > 0) { "原文件在改写期间变化，未发布结果" }
                 output.write(buffer, 0, count); remaining -= count
             }
         }
-        private fun literal(value: JsonElement) = json.encodeToStream(JsonElement.serializer(), value, output)
+        private fun literal(value: JsonElement) {
+            checkActive()
+            json.encodeToStream(JsonElement.serializer(), value, output)
+        }
         fun value(node: Node, descriptor: SerialDescriptor, before: JsonElement?, after: JsonElement) {
             if (before == after) { copy(node.start, node.end); return }
             if (node.members != null && before is JsonObject && after is JsonObject) {
