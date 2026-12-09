@@ -3,8 +3,8 @@ import subprocess,sys,hashlib,json,shutil
 expected=sys.argv[1]
 assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()==expected
 before={str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in Path('app/app/src/main').rglob('*.kt')}
-src=Path('tools/worldbook-preservation/WorldBookSourcePreservationTest.kt')
-dst=Path('app/app/src/test/java/com/example/chatbar/domain/card/WorldBookSourcePreservationTest.kt')
+src=Path('tools/worldbook-preservation/WorldBookBlankSourceBoundaryTest.kt')
+dst=Path('app/app/src/test/java/com/example/chatbar/domain/card/WorldBookBlankSourceBoundaryTest.kt')
 if dst.exists(): assert dst.read_bytes()==src.read_bytes()
 else: shutil.copyfile(src,dst)
 with Path('app/app/build.gradle.kts').open('a') as f:
