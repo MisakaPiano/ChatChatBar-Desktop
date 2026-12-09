@@ -5,6 +5,8 @@ import android.os.Looper
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.runtime.*
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.activity.ComponentActivity
@@ -135,6 +137,109 @@ class ChatSearchEntryHostUiTest {
     private fun confirmDraft() = runBlocking {
         assertEquals(draft, app.chatRepository.getSessionDraft("s"))
         assertEquals("other unsent draft", app.chatRepository.getSessionDraft("other"))
+    }
+
+    // Observe the actual list state captured by its production accessibility action.
+    // No replacement list, locator callback or product-source hook is installed.
+    private fun foundationObject(roots: List<Any>, matches: (Any) -> Boolean): Any {
+        val queue = java.util.ArrayDeque<Pair<Any, Int>>()
+        roots.forEach { queue.add(it to 0) }
+        val seen = java.util.IdentityHashMap<Any, Boolean>()
+        while (queue.isNotEmpty() && seen.size < 250) {
+            val (value, depth) = queue.removeFirst()
+            if (seen.put(value, true) != null) continue
+            if (matches(value)) return value
+            if (depth >= 7) continue
+            var type: Class<*>? = value.javaClass
+            while (type != null && type.name.startsWith("androidx.compose.")) {
+                for (field in type.declaredFields) {
+                    if (java.lang.reflect.Modifier.isStatic(field.modifiers) || field.type.isPrimitive) continue
+                    val child = runCatching { field.isAccessible = true; field.get(value) }.getOrNull() ?: continue
+                    if (child.javaClass.name.startsWith("androidx.compose.foundation.")) queue.add(child to depth + 1)
+                }
+                type = type.superclass
+            }
+        }
+        error("actual foundation observation target not found; visited=${seen.keys.map { it.javaClass.name }}")
+    }
+    private fun actualListState(): LazyListState {
+        val node = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)).onFirst().fetchSemanticsNode()
+        val action = requireNotNull(node.config[SemanticsActions.ScrollToIndex].action)
+        return foundationObject(listOf(action)) { it is LazyListState } as LazyListState
+    }
+    private fun field(owner: Any, name: String): Any? = owner.javaClass.getDeclaredField(name).also { it.isAccessible = true }.get(owner)
+    private fun activeMutationJob(mutator: Any): Job? {
+        val reference = requireNotNull(field(mutator, "currentMutator"))
+        val mutation = if (reference is java.util.concurrent.atomic.AtomicReference<*>) reference.get()
+            else reference.javaClass.getMethod("get").invoke(reference)
+        return mutation?.let { field(it, "job") as Job }
+    }
+    private fun messageBytes() = File(files, "entities/chat_messages").listFiles()!!.filter { it.extension == "json" }
+        .associate { it.name to digest(it) }
+
+    @Test fun inFlightStreamCancellationRestoresExactViewportCaptureAndAutomaticPaging() {
+        val vm = showChat()
+        val state = actualListState()
+        val bytes = messageBytes()
+        val first = state.layoutInfo.visibleItemsInfo.first()
+        assertEquals("m150", first.key)
+        assertEquals(13, state.firstVisibleItemScrollOffset)
+        note("stage=actual-ordinary-viewport; key=${first.key}; offset=${state.firstVisibleItemScrollOffset}")
+        searchHere("Ancient needle")
+        val mutator = foundationObject(listOf(state)) { it.javaClass.name == "androidx.compose.foundation.MutatorMutex" }
+        val gate = requireNotNull(field(mutator, "mutex")) as Mutex
+        @Suppress("UNCHECKED_CAST")
+        val stream = ChatViewModel::class.java.getDeclaredField("_streamingMessage").apply { isAccessible = true }.get(vm) as MutableStateFlow<ChatMessage?>
+        runBlocking { gate.lock() }
+        var held = true
+        try {
+            assertFalse(state.isScrollInProgress)
+            rule.runOnUiThread { stream.value = ChatMessage("stream-gated", "s", MessageRole.ASSISTANT, "Synthetic in-flight stream", createdAt = 9999, updatedAt = 9999) }
+            rule.waitForIdle()
+            awaitVm { activeMutationJob(mutator)?.isActive == true }
+            val oldScroll = requireNotNull(activeMutationJob(mutator))
+            assertTrue(oldScroll.isActive)
+            note("stage=actual-stream-scroll-suspended-at-real-mutator-mutex; oldJobActive=true")
+            select(ancient)
+            awaitVm { vm.messages.value.any { it.id == "m0" } && oldScroll.isCancelled }
+            note("stage=search-loaded-old-target-and-cancelled-in-flight-stream; oldJobCancelled=${oldScroll.isCancelled}")
+            gate.unlock(); held = false
+            waitText(ancient)
+            rule.onNodeWithText(ancient, substring = true).assertIsDisplayed()
+            assertTrue(state.layoutInfo.visibleItemsInfo.any { it.key == "m0" })
+            rule.runOnUiThread { stream.value = null }
+            rule.waitForIdle()
+            assertTrue(state.layoutInfo.visibleItemsInfo.any { it.key == "m0" })
+
+            val captureBefore = runBlocking { app.chatRepository.getScrollPosition("s")?.capturedAt ?: 0L }
+            rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)).onFirst().performScrollToIndex(20)
+            rule.waitForIdle()
+            val expectedKey = state.layoutInfo.visibleItemsInfo.first().key as String
+            val expectedOffset = state.firstVisibleItemScrollOffset
+            awaitVm {
+                runBlocking { app.chatRepository.getScrollPosition("s") }?.let {
+                    it.anchorMessageId == expectedKey && it.scrollOffset == expectedOffset && it.capturedAt > captureBefore
+                } == true
+            }
+            note("stage=actual-capture-resumed; key=$expectedKey; offset=$expectedOffset; persistedAfterSearch=true")
+            assertTrue(vm.hasNewerMessages.value)
+            val lastBefore = vm.messages.value.last().id
+            rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)).onFirst().performScrollToIndex(vm.messages.value.lastIndex)
+            // Drive the existing production 200ms paging debounce; no added real-time sleep.
+            rule.mainClock.advanceTimeBy(250)
+            rule.waitForIdle()
+            awaitVm { vm.messages.value.last().id != lastBefore && !vm.messagePageLoading.value }
+            note("stage=automatic-paging-resumed; oldLast=$lastBefore; newLast=${vm.messages.value.last().id}")
+            rule.onNodeWithContentDescription("发送").assertIsNotEnabled().performTouchInput { click() }
+            rule.waitForIdle(); confirmDraft()
+            assertEquals(bytes, messageBytes())
+            note("PASS real Screen cancelled an already suspended streaming scroll, correct target key, exact initial offset, resumed capture+automatic paging, disabled Send and all persisted message bytes/drafts retained")
+        } finally {
+            if (held) gate.unlock()
+            rule.runOnUiThread { stream.value = null }
+            note("finalList key=${state.layoutInfo.visibleItemsInfo.firstOrNull()?.key}; offset=${state.firstVisibleItemScrollOffset}; scrolling=${state.isScrollInProgress}; pageLoading=${vm.messagePageLoading.value}")
+            hierarchy("in-flight-final")
+        }
     }
 
     @Test fun homeMagnifierFindsOldBodyAndRoutesIntoTheActualChatScreen() {
