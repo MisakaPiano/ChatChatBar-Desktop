@@ -118,6 +118,92 @@ class LanSyncGroupDependenciesTest {
         assertEquals(LanSyncGroupDependencyStage.UNIT_CONTENT_AVAILABLE, f.service(unavailable).inspect(reconciled, metadata, unit).stage)
     }
 
+    @Test fun localSpaceRefusalKeepsTheSignedAttachmentPendingAndRetriesTheSameVersion() = withRoot { root ->
+        val f = Fixture(root); val source = f.source
+        f.prepared.operations.values.forEach { source.outbox.upload(it, source.backend) }
+        val (reconciled, metadata) = f.received(); val unit = f.prepared.unit.payload.unit
+        val reference = requireNotNull(metadata.envelope.version).reference()
+        val result = f.service { _, path, _ ->
+            LanSyncResourceBudget(minimumFreeBytes = Long.MAX_VALUE).requireSpace(path.parent, 0)
+        }.inspect(reconciled, metadata, unit)
+        assertEquals(LanSyncGroupDependencyStage.LOCAL_STORAGE_BLOCKED, result.stage)
+        assertEquals("SYNC_DISK_SPACE", result.code)
+        assertNull(result.rejectedPart); assertNull(result.available)
+        val image = f.prepared.unit.dependencies.single()
+        val cached = requireNotNull(f.workspace.resourceStore.completed(image.sha256, image.length))
+        val original = Files.readAllBytes(cached)
+        val plan = f.plan(reconciled, metadata, result); val row = plan.units.getValue(unit)
+        assertTrue(plan.advances.isEmpty())
+        assertEquals("本机可用空间不足", LanSyncGroupDisplay.nativeStageLabel(row))
+        assertFalse(LanSyncGroupDisplay.componentHasRejectedVersion(plan, unit))
+        val notice = requireNotNull(LanSyncGroupDisplay.versionDependencyNotice(row, reference))
+        assertContains(notice, "本机"); assertContains(notice, "SYNC_DISK_SPACE")
+        assertFalse(notice.contains("来源设备核对"))
+        f.workspace.capture(source.owner.fingerprint).use { capture ->
+            val dependencies = mapOf(LanSyncGroupMembershipRequest(reference, unit) to result)
+            val evidence = f.recordEvidence(reconciled, metadata)
+            val later = LanSyncGroupResolution.prepare(plan, capture, reconciled, dependencies, evidence,
+                mapOf(unit to LanSyncGroupResolutionChoice.Later), UUID.randomUUID().toString())
+            assertEquals(setOf(unit), later.heldUnits)
+            assertTrue(later.resolvedUnits.isEmpty())
+            assertEquals("SYNC_GROUP_RESOLUTION_BODY_MISSING", assertFailsWith<IllegalArgumentException> {
+                LanSyncGroupResolution.prepare(plan, capture, reconciled, dependencies, evidence,
+                    mapOf(unit to LanSyncGroupResolutionChoice.Keep(LanSyncGroupResolutionSource.Version(reference))), UUID.randomUUID().toString())
+            }.message)
+            assertTrue(capture.snapshot.records.isEmpty())
+        }
+        val ready = f.service { _, path, _ -> LanSyncRasterPolicy.checkPng(path, staticPngRequired = false) }
+            .inspect(reconciled, metadata, unit)
+        assertEquals(LanSyncGroupDependencyStage.UNIT_CONTENT_AVAILABLE, ready.stage)
+        assertEquals(reference, requireNotNull(ready.available).version)
+        assertEquals(setOf(unit), f.plan(reconciled, metadata, ready).advances.keys)
+        assertContentEquals(original, Files.readAllBytes(cached))
+        assertEquals("本机可用空间不足", LanSyncGroupDisplay.nativeStageLabel(row))
+    }
+
+    @Test fun localSpaceRefusalDuringFetchDoesNotRejectTheSourceBody() = withRoot { root ->
+        val f = Fixture(root); val source = f.source
+        f.prepared.operations.values.forEach { source.outbox.upload(it, source.backend) }
+        val (reconciled, metadata) = f.received(); val unit = f.prepared.unit.payload.unit
+        val backend = object : CiphertextStore by source.backend {
+            override fun readTo(key: CiphertextObjectKey, destination: OutputStream, expected: CiphertextDescriptor?): CiphertextObjectMetadata? {
+                LanSyncResourceBudget(minimumFreeBytes = Long.MAX_VALUE).requireSpace(f.target, 0)
+                return source.backend.readTo(key, destination, expected)
+            }
+        }
+        val result = f.service(backend).inspect(reconciled, metadata, unit)
+        assertEquals(LanSyncGroupDependencyStage.LOCAL_STORAGE_BLOCKED, result.stage)
+        assertEquals("SYNC_DISK_SPACE", result.code)
+        assertNull(result.rejectedPart); assertNull(result.available)
+        assertEquals(LanSyncGroupDependencyStage.UNIT_CONTENT_AVAILABLE,
+            f.service().inspect(reconciled, metadata, unit).stage)
+    }
+
+    @Test fun resourceBudgetsAndIoFailuresAreNotRelabelledAsDiskSpace() = withRoot { root ->
+        val f = Fixture(root); val source = f.source
+        f.prepared.operations.values.forEach { source.outbox.upload(it, source.backend) }
+        val (reconciled, metadata) = f.received(); val unit = f.prepared.unit.payload.unit
+        for (code in listOf("SYNC_RESOURCE_BUDGET", "SYNC_LENGTH_OVERFLOW")) {
+            val result = f.service { _, path, _ ->
+                if (code == "SYNC_RESOURCE_BUDGET") LanSyncResourceBudget().requireResource(0)
+                else LanSyncResourceBudget().requireSpace(path.parent, Long.MAX_VALUE, copies = 2)
+            }.inspect(reconciled, metadata, unit)
+            assertEquals(LanSyncGroupDependencyStage.INVALID_CONTENT, result.stage)
+            assertEquals(code, result.code)
+            assertEquals(LanSyncGroupDependencyPart.ATTACHMENT, result.rejectedPart)
+        }
+        val io = f.service { _, _, _ ->
+            Files.newInputStream(root.resolve("unavailable-local-resource")).use { it.read() }; Unit
+        }.inspect(reconciled, metadata, unit)
+        assertEquals(LanSyncGroupDependencyStage.INVALID_CONTENT, io.stage)
+        assertNull(io.rejectedPart)
+        assertNotEquals("SYNC_DISK_SPACE", io.code)
+        assertFailsWith<java.util.concurrent.CancellationException> {
+            f.service { _, _, _ -> throw java.util.concurrent.CancellationException("synthetic cancellation") }
+                .inspect(reconciled, metadata, unit)
+        }
+    }
+
     @Test fun authenticatedInvalidAttachmentKeepsItsFrozenReasonAndCanBeLeftForLater() = withRoot { root ->
         val damaged = LanSyncPreviewSample.image().copyOf(12)
         val f = Fixture(root) { it.prepare(damaged) }

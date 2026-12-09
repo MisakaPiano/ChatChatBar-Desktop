@@ -7,6 +7,7 @@ data class LanSyncGroupDisplayLabel(val title: String, val kind: String, val ide
 
 /** Presentation from frozen records only. Names never replace protocol identities or review bindings. */
 object LanSyncGroupDisplay {
+    const val localStorageSpaceNotice = "本机可用空间不足。请保留原件，释放本机存储空间后重试。"
     fun localPresetReviewNotice(code: String?): String? =
         if (code == LanSyncGroupNativePlanner.LOCAL_PRESET_REVIEW) "本机预设以独立副本保留。只有核对并确认发布后，其他设备才会收到这个副本。" else null
     fun missingLocalImageNotice(code: String?): String? =
@@ -54,6 +55,7 @@ object LanSyncGroupDisplay {
             } else {
                 "请核对同步来源和本机存储，保留原件后再点「立即检查」。"
             }
+            LanSyncGroupDependencyStage.LOCAL_STORAGE_BLOCKED -> "请保留原件，释放本机存储空间后点「立即检查」。"
             LanSyncGroupDependencyStage.WAITING_FOR_RESOURCE -> "请连接持有该版本的设备，或检查已配置的网盘，然后点「立即检查」。"
             LanSyncGroupDependencyStage.UNSUPPORTED_SCOPE -> "请核对两台设备的应用版本，原版本仍可留待处理。"
             LanSyncGroupDependencyStage.WAITING_FOR_KEY -> "请连接能提供该版本的组内设备，然后点「立即检查」。"
@@ -73,6 +75,7 @@ object LanSyncGroupDisplay {
             LanSyncGroupDependencyPart.ATTACHMENT -> "已取得的附件未通过验证"
             null -> "此版本未能通过资料检查"
         }
+        LanSyncGroupDependencyStage.LOCAL_STORAGE_BLOCKED -> "本机可用空间不足"
         LanSyncGroupDependencyStage.LOCAL_CUSTODY_BLOCKED -> "本机同步凭据无法读取"
         LanSyncGroupDependencyStage.AUTHOR_FORK -> "此设备的版本已分叉"
         else -> "正文或附件尚未核实"

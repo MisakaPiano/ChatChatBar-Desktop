@@ -10,7 +10,7 @@ import kotlinx.serialization.json.*
 
 enum class LanSyncGroupDependencyStage {
     UNIT_CONTENT_AVAILABLE, RECORD_MEMBERSHIP_AVAILABLE, DELETION_REVIEW_REQUIRED, WAITING_FOR_RESOURCE, WAITING_FOR_KEY,
-    RECONCILE_AGAIN, AUTHOR_FORK, UNSUPPORTED_SCOPE, LOCAL_CUSTODY_BLOCKED, INVALID_CONTENT
+    RECONCILE_AGAIN, AUTHOR_FORK, UNSUPPORTED_SCOPE, LOCAL_CUSTODY_BLOCKED, LOCAL_STORAGE_BLOCKED, INVALID_CONTENT
 }
 class LanSyncGroupAvailableUnit internal constructor(val version: SyncVersionRef, val checkpoint: SyncVersionRef,
     val decoded: LanSyncDecodedGroupUnit, val resources: Map<String, Path>)
@@ -150,6 +150,7 @@ class LanSyncGroupDependencies(private val group: SyncStoreId, private val backe
         val code = failure.message?.takeIf { it.matches(Regex("SYNC_[A-Z0-9_]{1,100}")) }
             ?: if (failure is CiphertextStoreException) "SYNC_GROUP_DEPENDENCY_STORE_${failure.failure}" else "SYNC_GROUP_DEPENDENCY_INVALID"
         return LanSyncGroupDependencyResult(when (code) {
+            "SYNC_DISK_SPACE" -> LanSyncGroupDependencyStage.LOCAL_STORAGE_BLOCKED
             "SYNC_GROUP_CUSTODY_KEY_MISSING" -> LanSyncGroupDependencyStage.WAITING_FOR_KEY
             "SYNC_GROUP_BLOB_MISSING" -> LanSyncGroupDependencyStage.WAITING_FOR_RESOURCE
             "SYNC_GROUP_LEDGER_FORK_OR_MISSING" -> LanSyncGroupDependencyStage.RECONCILE_AGAIN

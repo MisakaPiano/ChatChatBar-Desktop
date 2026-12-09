@@ -323,6 +323,7 @@ class LanSyncGroupCoordinator(private val hasExistingEvidence: () -> Boolean,
         if (failure is CancellationException) throw failure
         val code = failure.message?.takeIf { it.matches(Regex("(?:SYNC|STORE)_[A-Z0-9_]{1,100}")) } ?: "SYNC_GROUP_OPERATION_FAILED"
         val explanation = when (code) {
+            "SYNC_DISK_SPACE" -> LanSyncGroupDisplay.localStorageSpaceNotice
             "SYNC_METADATA_WORKING_BUDGET" -> "本次设备组操作需要读取的同步元数据超过了本机处理容量。"
             "SYNC_METADATA_INDEX_BUDGET" -> "本次设备组操作的同步索引超过了本机处理容量。"
             "SYNC_METADATA_STRING_BUDGET", "SYNC_METADATA_DEPTH", "SYNC_FILE_LIMIT" ->
@@ -933,6 +934,7 @@ class LanSyncGroupCoordinator(private val hasExistingEvidence: () -> Boolean,
         if (result.profile.stage == LanSyncGroupJoinStage.READY) attach(requireNotNull(owner.runtimeAccess()))
         else {
             val status = when (result.waitingCode) {
+                "SYNC_DISK_SPACE" -> LanSyncGroupDisplay.localStorageSpaceNotice
                 "SYNC_GROUP_BOOTSTRAP_MEMBERSHIP_MISSING" -> if (result.profile.membershipVerified)
                     "已核对批准，正在等待可达的设备或接续资料" else unverifiedJoinStatus(result.profile)
                 "SYNC_GROUP_BOOTSTRAP_HISTORICAL_KEY_MISSING", "SYNC_GROUP_JOIN_INITIAL_DATA_MISSING" -> "已核对批准，等待原组所需的密钥或资料"
