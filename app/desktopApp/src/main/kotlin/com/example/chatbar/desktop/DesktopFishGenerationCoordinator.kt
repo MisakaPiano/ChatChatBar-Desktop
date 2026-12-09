@@ -1,6 +1,7 @@
 package com.example.chatbar.desktop
 
 import com.example.chatbar.domain.voice.*
+import com.example.chatbar.desktop.security.DesktopCredentialCall
 import com.example.chatbar.data.operation.AppDataOperationGate
 import com.example.chatbar.data.operation.NoOpAppDataOperationGate
 
@@ -133,8 +134,8 @@ internal class DesktopFishGenerationCoordinator(
         }
         job.start()
     }
-    private fun launchVoiceJob(block: suspend () -> Unit): Job {
-        val credential = runCatching { credentials.captureCall() }
+    private fun launchVoiceJob(frozenCredential: DesktopCredentialCall? = null, block: suspend () -> Unit): Job {
+        val credential = runCatching { frozenCredential ?: credentials.captureCall() }
         return scope.launch(start = CoroutineStart.LAZY) {
             operationGate.withNormalOperation { withContext(credential.getOrThrow()) { block() } }
         }
@@ -199,6 +200,7 @@ internal class DesktopFishGenerationCoordinator(
     val batches: StateFlow<List<VoiceGenerationBatchState>> = _batches.asStateFlow()
 
     private data class PendingVoiceTextConfirmation(
+        val credential: DesktopCredentialCall,
         val context: GenerationContext,
         val targets: List<VoiceGenerationTarget>,
         val fishModelId: String,
@@ -405,7 +407,7 @@ internal class DesktopFishGenerationCoordinator(
                 textConfirmations = emptyList()
             )
         }
-        val job = launchVoiceJob {
+        val job = launchVoiceJob(pending.credential) {
             try {
                 val confirmedText = if (useAiText) {
                     pending.tagResult.confirmationRequiredById
@@ -699,6 +701,7 @@ internal class DesktopFishGenerationCoordinator(
                 }
             }
             pendingTextConfirmations[batchId] = PendingVoiceTextConfirmation(
+                credential = credentials.currentCall(),
                 context = context,
                 targets = targets,
                 fishModelId = fishModelId,

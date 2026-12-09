@@ -6,7 +6,7 @@ import com.example.chatbar.data.repository.*
 import com.example.chatbar.domain.model.*
 import com.example.chatbar.domain.voice.*
 import com.example.chatbar.domain.chat.StreamEvent
-import com.example.chatbar.desktop.security.InMemoryDesktopSecretStore
+import com.example.chatbar.desktop.security.*
 import java.nio.file.Files
 import java.time.LocalDate
 import java.util.concurrent.TimeUnit
@@ -137,7 +137,7 @@ class DesktopFishGenerationTest {
             } finally { center.closeAndDrain() }
         }
     }
-    private class Fixture : AutoCloseable {
+    private class Fixture(credentialsOverride: DesktopFishAudioCredentials? = null, diagnostics: DesktopTransportDiagnosticsOwner? = null) : AutoCloseable {
         val root = Files.createTempDirectory("s4-generation-")
         val storage = JsonFileStorage(root)
         val chats = ChatRepository(storage); val characters = CharacterRepository(storage)
@@ -145,10 +145,10 @@ class DesktopFishGenerationTest {
         val voices = VoiceMessageRepository(storage, strictReads = true)
         val store = DesktopVoiceAudioStore(root)
         val output = PreviewOutputFake(); val playback = DesktopVoicePlayback(store, output)
-        val credentials = DesktopFishAudioCredentials(InMemoryDesktopSecretStore()).also { it.save("synthetic-only") }
+        val credentials = credentialsOverride ?: DesktopFishAudioCredentials(InMemoryDesktopSecretStore()).also { it.save("synthetic-only") }
         val server = MockWebServer().also { it.start() }
         val transport = DesktopFishVoiceTransport(credentials, store, OkHttpClient(), server.url("/").toString().trimEnd('/'),
-            today = { LocalDate.of(2026, 10, 19) })
+            today = { LocalDate.of(2026, 10, 19) }, diagnostics = diagnostics)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         var textCalls = 0; var rewrite = false
         var textReply: (FishVoiceTextTask, List<ChatApiMessage>) -> String = { task, messages ->
@@ -289,6 +289,43 @@ class DesktopFishGenerationTest {
             assertEquals(0, f.server.requestCount); assertEquals(0, f.textCalls)
         }
     }
+    private suspend fun pendingAccount(mode: String) {
+        val accounts = DesktopAccountStore(InMemoryDesktopSecretStore())
+        val accountA = accounts.saveAccount(DesktopAccountService.FISH, null, "Synthetic A", "Fish", "", "synthetic-pending-a")
+        val accountB = accounts.saveAccount(DesktopAccountService.FISH, null, "Synthetic B", "Fish", "", "synthetic-pending-b")
+        accounts.select(DesktopAccountService.FISH, accountA)
+        val records = java.util.concurrent.CopyOnWriteArrayList<DesktopUsageRecord>()
+        val diagnostics = DesktopTransportDiagnosticsOwner(usageSink = { records += it })
+        Fixture(DesktopFishAudioCredentials(accounts), diagnostics).use { f ->
+            f.seed()
+            f.settings.updateAppSettings { it.copy(fishAudioTtsModelId = "s3-pro") }
+            f.models.saveModel(ModelConfig("model", "synthetic", "https://example.invalid", "synthetic", "mock", createdAt = 1))
+            f.chats.updateSession(f.session.copy(audiobookModeEnabled = false, modelId = "model"))
+            f.rewrite = true
+            val batch = f.coordinator.generateWhole(f.session.id, f.message.id)
+            withTimeout(8_000) { while (f.coordinator.batches.value.none { it.id == batch && it.phase == VoiceGenerationPhase.AWAITING_TEXT_CONFIRMATION }) delay(10) }
+            assertEquals(0, f.server.requestCount)
+            if (mode != "unchanged") accounts.select(DesktopAccountService.FISH, accountB)
+            if (mode != "reject") f.server.enqueue(f.audio())
+            f.coordinator.resolveTextConfirmation(batch, mode != "reject"); f.done(batch)
+            if (mode == "reject") {
+                println("FISH_PENDING_ACCOUNT|reject|requests=${f.server.requestCount}|rows=${records.size}")
+                assertEquals(0, f.server.requestCount); assertTrue(records.isEmpty())
+            } else {
+                val wire = assertNotNull(f.server.takeRequest(1, TimeUnit.SECONDS))
+                val final = records.last()
+                val usedA = wire.getHeader("Authorization") == "Bearer synthetic-pending-a"
+                println("FISH_PENDING_ACCOUNT|$mode|requests=${f.server.requestCount}|model=${wire.getHeader("model")}|usesOriginalAccount=$usedA|attributionOriginal=${final.accountId == accountA}")
+                assertEquals(1, f.server.requestCount); assertEquals("s3-pro", wire.getHeader("model"))
+                assertTrue(usedA); assertEquals(accountA, final.accountId)
+                assertEquals(DesktopUsageOutcome.COMPLETED, final.outcome)
+            }
+        }
+    }
+    @Test fun `pending paid text confirmation retains initial account after default switch`() = runBlocking { pendingAccount("switched") }
+    @Test fun `pending paid text confirmation keeps unchanged account as normal control`() = runBlocking { pendingAccount("unchanged") }
+    @Test fun `rejecting pending paid text after account switch sends no request`() = runBlocking { pendingAccount("reject") }
+
     @Test fun `tag rewrite waits for explicit confirmation and rejection sends no TTS`() = runBlocking {
         Fixture().use { f ->
             f.seed()
