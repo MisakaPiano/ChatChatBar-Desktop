@@ -1,6 +1,7 @@
 package com.example.chatbar.validation
 
 import android.app.Application
+import android.os.Looper
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.runtime.*
@@ -29,10 +30,12 @@ import org.junit.Assert.*
 import org.junit.rules.TestName
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowToast
+import kotlinx.serialization.json.*
 import java.io.File
 import java.security.MessageDigest
 
@@ -80,19 +83,20 @@ class ChatSearchEntryHostUiTest {
                 freeformCharacterText = "Synthetic local fixture", createdAt = 1, updatedAt = 1), CharacterCard.serializer())
             for (id in listOf("s", "other")) app.jsonFileStorage.saveEntity("chat_sessions", id,
                 ChatSession.create("card", if (id == "s") "Neutral session" else "Other session").copy(id = id, modelId = "offline-model"), ChatSession.serializer())
-            repeat(165) { i ->
+            repeat(330) { i ->
                 val body = when (i) { 0 -> ancient; 5 -> beacon; else -> "Ordinary line $i" }
-                app.jsonFileStorage.saveEntity("chat_messages", "s_m$i", ChatMessage("m$i", "s", MessageRole.ASSISTANT, body,
+                app.jsonFileStorage.saveEntity("chat_messages", "s_m$i", ChatMessage("m$i", "s", if (i % 2 == 0) MessageRole.USER else MessageRole.ASSISTANT, body,
+                    sourceTurnId = "turn-${i / 2}", sourceTurnOrder = (i / 2).toLong(), timelineTurn = (i / 2).toLong(),
                     createdAt = i.toLong() + 1, updatedAt = i.toLong() + 1), ChatMessage.serializer())
             }
             app.jsonFileStorage.saveEntity("chat_messages", "other_only", ChatMessage("only", "other", MessageRole.ASSISTANT,
-                "OtherOnly secret", createdAt = 999, updatedAt = 999), ChatMessage.serializer())
+                "OtherOnly secret", sourceTurnId = "other-turn", sourceTurnOrder = 0, timelineTurn = 0, createdAt = 999, updatedAt = 999), ChatMessage.serializer())
             app.chatRepository.initialize()
             app.chatRepository.updateSessionDraft("s", draft)
             app.chatRepository.updateSessionDraft("other", "other unsent draft")
             app.chatRepository.updateScrollPosition(ChatScrollPosition("s", "m150", scrollOffset = 13, capturedAt = 1))
         }
-        note("stage=fixture-ready; messages=165; API requests=none requested; community readiness remains false")
+        note("stage=fixture-ready; messages=330; logicalTurns=165; API requests=none requested; community readiness remains false")
     }
 
     @After fun stop() {
@@ -105,9 +109,16 @@ class ChatSearchEntryHostUiTest {
     private fun showChat(): ChatViewModel {
         val vm = newChat()
         rule.setContent { ChatBarTheme { ChatScreen("s", onBack = {}, viewModel = vm) } }
-        rule.waitUntil(15_000) { vm.initialMessageLoadCompleted.value && vm.messages.value.isNotEmpty() }
+        awaitVm { vm.initialMessageLoadCompleted.value && vm.messages.value.isNotEmpty() }
         rule.waitForIdle()
         return vm
+    }
+    private fun awaitVm(condition: () -> Boolean) {
+        rule.waitUntil(15_000) {
+            // A pure StateFlow predicate does not drive the paused Android Main looper.
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            condition()
+        }
     }
     private fun query(value: String) {
         rule.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextReplacement(value)
@@ -127,7 +138,9 @@ class ChatSearchEntryHostUiTest {
     }
 
     @Test fun homeMagnifierFindsOldBodyAndRoutesIntoTheActualChatScreen() {
-        val before = digest(File(files, "entities/chat_messages/s_m0.json"))
+        val original = File(files, "entities/chat_messages/s_m0.json")
+        val before = digest(original)
+        File(proofDir, method.methodName + "-message-before.json").writeBytes(original.readBytes())
         val homeVm = rule.runOnUiThread { HomeViewModel().also { home = it } }
         var chat: ChatViewModel? = null
         rule.setContent {
@@ -146,7 +159,9 @@ class ChatSearchEntryHostUiTest {
         select(ancient); waitText(ancient)
         rule.onNodeWithText(ancient, substring = true).assertIsDisplayed()
         assertTrue(checkNotNull(chat).messages.value.any { it.id == "m0" })
-        confirmDraft(); assertEquals(before, digest(File(files, "entities/chat_messages/s_m0.json")))
+        confirmDraft()
+        File(proofDir, method.methodName + "-message-after.json").writeBytes(original.readBytes())
+        assertEquals(before, digest(original))
         hierarchy("located-old-message"); note("PASS real HomeScreen magnifier -> Dialog -> ChatRoute arguments -> real ChatScreen old-window target; draft/body preserved")
     }
 
@@ -195,9 +210,9 @@ class ChatSearchEntryHostUiTest {
         rule.mainClock.autoAdvance = false
         try {
             select(ancient)
-            rule.waitUntil(15_000) { vm.messages.value.any { it.id == "m0" } }
+            awaitVm { vm.messages.value.any { it.id == "m0" } }
             rule.runOnUiThread { vm.deleteMessage("m0") }
-            rule.waitUntil(15_000) { runBlocking { app.chatRepository.getMessage("m0", "s") == null } }
+            awaitVm { runBlocking { app.chatRepository.getMessage("m0", "s") == null } }
             rule.mainClock.advanceTimeByFrame()
         } finally { rule.mainClock.autoAdvance = true }
         rule.waitUntil(15_000) { ShadowToast.getTextOfLatestToast()?.toString()?.contains("无法定位") == true }
@@ -219,6 +234,7 @@ class ChatSearchEntryHostUiTest {
         runBlocking {
             repeat(205) { i -> app.jsonFileStorage.saveEntity("chat_messages", "s_limit$i",
                 ChatMessage("limit$i", "s", MessageRole.ASSISTANT, "many-matches $i",
+                    sourceTurnId = "limit-turn-$i", sourceTurnOrder = 165L + i, timelineTurn = 165L + i,
                     createdAt = 10000L + i, updatedAt = 10000L + i), ChatMessage.serializer()) }
         }
         showChat()
@@ -227,6 +243,26 @@ class ChatSearchEntryHostUiTest {
         rule.onNodeWithText("关闭").assertIsDisplayed().performClick(); confirmDraft()
         hierarchy("complete-count-and-limit")
         note("PASS actual panel full count 205 / displayed cap 200, close remains accessible; no API/model needed")
+    }
+
+    @Test fun ordinaryLegacySourceTurnMigrationExplainsWhyLegacyFileBytesCanChange() {
+        runBlocking {
+            val id = "legacy-control"
+            app.jsonFileStorage.saveEntity("chat_sessions", id, ChatSession.create("card", "Legacy control").copy(id = id), ChatSession.serializer())
+            val legacy = ChatMessage("legacy", id, MessageRole.ASSISTANT, "Legacy plain body", createdAt = 1, updatedAt = 1)
+            app.jsonFileStorage.saveEntity("chat_messages", "${id}_legacy", legacy, ChatMessage.serializer())
+            val file = File(files, "entities/chat_messages/${id}_legacy.json")
+            val beforeText = file.readText(); val before = Json.parseToJsonElement(beforeText).jsonObject
+            app.chatRepository.ensureSourceTurns(id)
+            val afterText = file.readText(); val after = Json.parseToJsonElement(afterText).jsonObject
+            val changed = (before.keys + after.keys).filter { before[it] != after[it] }.toSet()
+            assertEquals(setOf("sourceTurnId", "sourceTurnOrder", "timelineTurn"), changed)
+            assertEquals(before["content"], after["content"])
+            assertEquals(before["id"], after["id"]); assertEquals(before["sessionId"], after["sessionId"])
+            File(proofDir, method.methodName + "-before.json").writeText(beforeText)
+            File(proofDir, method.methodName + "-after.json").writeText(afterText)
+            note("PASS normal production ensureSourceTurns changes only its three migration fields; this is a separate legacy control, not a claim that a previous unexplained hash is retroactively PASS")
+        }
     }
 
 }
