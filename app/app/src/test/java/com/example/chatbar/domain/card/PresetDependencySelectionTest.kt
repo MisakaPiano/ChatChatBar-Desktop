@@ -3,6 +3,7 @@ package com.example.chatbar.domain.card
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.res.AssetManager
 import com.example.chatbar.ChatBarApp
 import com.example.chatbar.data.local.JsonFileStorage
 import com.example.chatbar.data.local.entity.*
@@ -10,6 +11,8 @@ import com.example.chatbar.data.repository.*
 import com.example.chatbar.domain.rag.RagRepository
 import com.example.chatbar.domain.worldbook.WorldBookEngine
 import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -22,8 +25,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class, sdk = [34], manifest = Config.NONE,
-    assetDir = "src/test/assets-pr27")
+@Config(application = Application::class, sdk = [34], manifest = Config.NONE)
 class PresetDependencySelectionTest {
     private lateinit var app: ChatBarApp
     private lateinit var storage: JsonFileStorage
@@ -32,6 +34,8 @@ class PresetDependencySelectionTest {
     private lateinit var transfers: CharacterCardTransferService
     private lateinit var service: PresetCatalogService
     private var previousApp: Any? = null
+    private lateinit var fixtureAssets: AssetManager
+    private lateinit var fixtureArchive: File
     private val world = PresetEntry("source", PresetType.WORLD_BOOK, 2, file = "source-review/world.json", displayName = "World")
     private val other = PresetEntry("other", PresetType.WORLD_BOOK, 1, file = "source-review/other.json", displayName = "Other")
     private val character = PresetEntry("character", PresetType.CHARACTER, 1, file = "source-review/card.json", displayName = "Card",
@@ -44,8 +48,22 @@ class PresetDependencySelectionTest {
     @Before fun setup() {
         // Attach the real Application class without running app startup/network.
         app = ChatBarApp()
+        val runtime = RuntimeEnvironment.getApplication()
+        fixtureArchive = File.createTempFile("preset-source-fixture-", ".zip", runtime.cacheDir)
+        ZipOutputStream(fixtureArchive.outputStream()).use { zip ->
+            for (name in listOf("card.json", "world.json", "other.json")) {
+                zip.putNextEntry(ZipEntry("assets/source-review/$name"))
+                requireNotNull(javaClass.getResourceAsStream("/pr27/source-review/$name")).use { it.copyTo(zip) }
+                zip.closeEntry()
+            }
+        }
+        fixtureAssets = AssetManager::class.java.getDeclaredConstructor().newInstance()
+        val cookie = AssetManager::class.java.getDeclaredMethod("addAssetPath", String::class.java)
+            .apply { isAccessible = true }.invoke(fixtureAssets, fixtureArchive.absolutePath) as Int
+        check(cookie > 0)
+        val context = object : ContextWrapper(runtime) { override fun getAssets() = fixtureAssets }
         ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java)
-            .apply { isAccessible = true }.invoke(app, RuntimeEnvironment.getApplication())
+            .apply { isAccessible = true }.invoke(app, context)
         val field = ChatBarApp::class.java.getDeclaredField("instance").apply { isAccessible = true }
         previousApp = field.get(null); field.set(null, app)
         storage = JsonFileStorage(app)
@@ -61,6 +79,8 @@ class PresetDependencySelectionTest {
 
     @After fun teardown() {
         app.applicationScope.cancel()
+        if (::fixtureAssets.isInitialized) fixtureAssets.close()
+        if (::fixtureArchive.isInitialized) fixtureArchive.delete()
         ChatBarApp::class.java.getDeclaredField("instance").apply { isAccessible = true }.set(null, previousApp)
     }
 
