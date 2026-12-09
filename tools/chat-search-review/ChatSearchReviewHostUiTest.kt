@@ -138,7 +138,7 @@ class ChatSearchReviewHostUiTest {
         rule.waitUntil(15_000) { rule.onAllNodesWithText(value, substring = true).fetchSemanticsNodes().isNotEmpty() }
     }
     private fun select(value: String) {
-        rule.onNode(hasText(value) and hasAnyAncestor(isDialog())).performClick()
+        rule.onNode(hasText(value) and hasAnyAncestor(isDialog()) and hasClickAction() and !hasSetTextAction()).performClick()
     }
     private fun searchHere(value: String) {
         rule.onNodeWithContentDescription("搜索此会话").performClick(); query(value); waitText("找到 1 条")
@@ -798,6 +798,7 @@ class ChatSearchReviewHostUiTest {
         val retained = readWithoutBlockingMain { app.chatRepository.getScrollPosition("s") }!!
         assertEquals("m150", retained.anchorMessageId); assertEquals(13, retained.scrollOffset); assertEquals(1L, retained.capturedAt)
         confirmDraft()
+        note("stage=unreadable-anchor-retained; durable=m150/13/version1; draft-retained=true; retry-next")
         anchor.writeBytes(original)
         rule.onNodeWithContentDescription("搜索此会话").assertIsEnabled()
         searchHere("Ordinary line 150"); select("Ordinary line 150"); waitText("Ordinary line 150")
