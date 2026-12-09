@@ -209,16 +209,25 @@ class LanSyncMemoryNetworkWaitTest {
         val held = "conversation/${f.waiting.id}"; val independent = "conversation/${f.independent.id}"
         var previous: LanSyncGroupAppliedUnit? = null
         f.enterWaitingThenSwitchAndReconnect {
+            // This test begins from an already opened B, not a post-baseline local migration.
+            f.service.ensureMigrated(f.independent.id)
             f.source.send(origin, origin.commit(origin.inspect().review(setOf(held, independent))))
             receiver.apply(requireNotNull(f.target.scan(receiver).plan))
             previous = origin.inspect().nativeState.units.getValue(held)
         }
         val before = f.waitingOriginals()
+        val beforeIncoming = origin.inspect()
+        val independentBefore = beforeIncoming.plan!!.units.getValue(independent)
+        assertEquals(LanSyncGroupNativeStage.UNCHANGED, independentBefore.stage, "Only A should change after reconnect; B=${independentBefore.code}")
+        assertEquals(independentBefore.applied!!.valueHash, independentBefore.currentHash)
         val targetRepo = ChatRepository(JsonFileStorage(f.target.data))
         val message = targetRepo.addMessage(ChatMessage.create(f.independent.id, MessageRole.USER, "Independent cold-recovery message"))
         val sent = receiver.commit(receiver.inspect().review(setOf(independent)))
         f.target.send(receiver, sent)
-        val incoming = requireNotNull(f.source.scan(origin).plan)
+        val incomingView = f.source.scan(origin)
+        val incoming = requireNotNull(incomingView.plan)
+        assertEquals(LanSyncGroupNativeStage.READY_CONTENT, incoming.units.getValue(independent).stage,
+            "B=${incoming.units.getValue(independent).code}; reductions=${incomingView.incomingReview?.reductions?.keys}")
         assertEquals(setOf(independent), incoming.advances.keys)
         assertEquals(previous, origin.inspect().nativeState.units.getValue(held))
         var writes = 0
