@@ -39,7 +39,7 @@ jobs:
         working-directory: app
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.domain.chat.ChatSearchReviewScopeTest --tests com.example.chatbar.validation.ChatSearchReviewHostUiTest.staleHomeResultRestoresSavedViewportAndDisposalDoesNotReplaceIt --tests com.example.chatbar.validation.ChatSearchReviewHostUiTest.leavingPendingHomeJumpKeepsDurableViewport --tests com.example.chatbar.validation.ChatSearchReviewHostUiTest.homeMagnifierFindsOldBodyAndRoutesIntoTheActualChatScreen --tests com.example.chatbar.validation.ChatSearchReviewHostUiTest.inChatMagnifierScopesSearchAndCanLocateTheSameResultAgain --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.validation.ChatSearchReviewHostUiTest.staleHomeResultRestoresSavedViewportAndDisposalDoesNotReplaceIt --tests com.example.chatbar.validation.ChatSearchReviewHostUiTest.leavingPendingHomeJumpKeepsDurableViewport --tests com.example.chatbar.validation.ChatSearchReviewHostUiTest.homeMagnifierFindsOldBodyAndRoutesIntoTheActualChatScreen --tests com.example.chatbar.validation.ChatSearchReviewHostUiTest.inChatMagnifierScopesSearchAndCanLocateTheSameResultAgain --tests com.example.chatbar.validation.ChatSearchReviewHostUiTest.targetDeletedAfterWindowLoadBeforeLayoutDoesNotHangOrLoseDraft --tests com.example.chatbar.validation.ChatSearchReviewHostUiTest.layoutTimeoutRestoresPreSearchViewportAndPreservesFiles --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
       - name: Record exact source and retain all actual failures
         if: always()
         run: |
@@ -50,7 +50,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: search-review-baseline-original
+          name: search-review-baseline-ui-original
           path: |
             app/app/build/search-ui-evidence/
             app/app/build/test-results/testDebugUnitTest/

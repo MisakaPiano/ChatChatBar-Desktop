@@ -47,7 +47,7 @@ import java.security.MessageDigest
 
 /** Host UI only: real production screens/VM/storage with synthetic local data, no device or API. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28], qualifiers = "w411dp-h891dp", application = Application::class)
+@Config(sdk = [34], qualifiers = "w411dp-h891dp", application = Application::class)
 @LooperMode(LooperMode.Mode.PAUSED)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ChatSearchReviewHostUiTest {
@@ -576,6 +576,10 @@ class ChatSearchReviewHostUiTest {
             note("stage=feedback-observed; latestToast=${ShadowToast.getTextOfLatestToast()}; targetInVm=${vm.messages.value.any { it.id == "m0" }}; pageLoading=${vm.messagePageLoading.value}")
             hierarchy("feedback-final-state")
         }
+        val state = actualListState()
+        note("after-in-chat-deletion key=${state.layoutInfo.visibleItemsInfo.firstOrNull()?.key}; offset=${state.firstVisibleItemScrollOffset}")
+        assertEquals("m150", state.layoutInfo.visibleItemsInfo.first().key)
+        assertEquals(13, state.firstVisibleItemScrollOffset)
         confirmDraft(); hierarchy("deleted-target")
         rule.onNodeWithContentDescription("搜索此会话").assertExists()
         note("PASS actual target deletion after window load before resumed layout; failure feedback and draft retained")
@@ -682,6 +686,33 @@ class ChatSearchReviewHostUiTest {
         assertEquals("m150", position.anchorMessageId); assertEquals(13, position.scrollOffset)
         confirmDraft(); assertEquals(before, messageBytes())
         note("PASS disposal before original search completes preserves durable anchor, offset, messages and drafts")
+    }
+
+
+    @Test fun layoutTimeoutRestoresPreSearchViewportAndPreservesFiles() {
+        showChat()
+        val state = actualListState()
+        assertEquals("m150", state.layoutInfo.visibleItemsInfo.first().key)
+        assertEquals(13, state.firstVisibleItemScrollOffset)
+        val bytes = messageBytes()
+        searchHere("Ancient needle")
+        val mutator = foundationObject(listOf(state)) { it.javaClass.name == "androidx.compose.foundation.MutatorMutex" }
+        val gate = requireNotNull(field(mutator, "mutex")) as Mutex
+        runBlocking { gate.lock() }
+        try {
+            select(ancient)
+            awaitVm { activeMutationJob(mutator)?.isActive == true }
+            note("stage=actual-search-scroll-waiting; advancing-existing-Main-timeout")
+            rule.runOnUiThread { Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(5100)) }
+        } finally { gate.unlock() }
+        rule.waitForIdle()
+        awaitVm { ShadowToast.getTextOfLatestToast()?.toString()?.contains("布局尚未就绪") == true }
+        note("observed-after-timeout key=${state.layoutInfo.visibleItemsInfo.firstOrNull()?.key}; offset=${state.firstVisibleItemScrollOffset}; toast=${ShadowToast.getTextOfLatestToast()}")
+        hierarchy("layout-timeout")
+        assertEquals("m150", state.layoutInfo.visibleItemsInfo.first().key)
+        assertEquals(13, state.firstVisibleItemScrollOffset)
+        confirmDraft(); assertEquals(bytes, messageBytes())
+        note("PASS actual production locator timeout restored prior window/offset; message files and both drafts unchanged")
     }
 
 }
