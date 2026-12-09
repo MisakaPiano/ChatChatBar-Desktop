@@ -163,8 +163,34 @@ class LanSyncGroupDependenciesTest {
         assertContentEquals(damaged, Files.readAllBytes(source.data.resolve("images/image.png")))
     }
 
-    @Test fun verifiedMalformedSaveSlotIsAnAttachmentFailureButLocalInputIoIsNot() = withRoot { root ->
-        val bytes = byteArrayOf(0x50, 0x4b, 0x03, 0x04, 0x00)
+    @Test fun verifiedMalformedSaveSlotIsAnAttachmentFailureButLocalInputIoIsNot() =
+        checkInvalidSaveSlot(byteArrayOf(0x50, 0x4b, 0x03, 0x04, 0x00))
+
+    @Test fun verifiedTruncatedDeflateEntryIsAnAttachmentFailureButLocalInputIoIsNot() {
+        val output = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(output).use { zip ->
+            zip.putNextEntry(java.util.zip.ZipEntry("manifest.json"))
+            zip.write("{\"synthetic\":\"truncated entry\"}".toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+        }
+        val bytes = output.toByteArray()
+        val directory = bytes.indices.first { offset ->
+            offset + 4 <= bytes.size && bytes[offset] == 0x50.toByte() && bytes[offset + 1] == 0x4b.toByte() &&
+                bytes[offset + 2] == 0x01.toByte() && bytes[offset + 3] == 0x02.toByte()
+        }
+        // Keep a readable ZIP directory but bound its compressed entry before the deflate end marker.
+        java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(directory + 20, 2)
+        withRoot { root ->
+            val path = Files.write(root.resolve("truncated.cbsave"), bytes)
+            java.util.zip.ZipFile(path.toFile()).use { zip ->
+                val entry = requireNotNull(zip.getEntry("manifest.json"))
+                assertFailsWith<java.io.EOFException> { zip.getInputStream(entry).use { it.readBytes() } }
+            }
+        }
+        checkInvalidSaveSlot(bytes)
+    }
+
+    private fun checkInvalidSaveSlot(bytes: ByteArray) = withRoot { root ->
         val length = bytes.size.toLong()
         val hash = lanSyncHash(bytes)
         val f = Fixture(root) { source ->

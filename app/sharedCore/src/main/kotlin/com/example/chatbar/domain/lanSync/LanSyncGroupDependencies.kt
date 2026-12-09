@@ -73,7 +73,8 @@ class LanSyncGroupDependencies(private val group: SyncStoreId, private val backe
                             val library = JsonObject(record.body + ("packageRef" to JsonObject(ref + ("fileName" to JsonPrimitive("${record.id}.cbsave")))))
                             try {
                                 LanSyncSlotPackages.validate(path, library)
-                            } catch (failure: java.util.zip.ZipException) {
+                            } catch (failure: java.io.IOException) {
+                                if (failure !is java.util.zip.ZipException && failure !is java.io.EOFException) throw failure
                                 checking = null
                                 val length = decoded.payload.resources.getValue(parts[3])
                                 require(LanSyncResourceStore.hashFile(path, length) == parts[3]) { "SYNC_GROUP_DEPENDENCY_CACHE_CHANGED" }
