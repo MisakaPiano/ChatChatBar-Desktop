@@ -6,16 +6,6 @@ permissions:
   contents: read
 jobs:
   baseline:
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        include:
-          - tag: old
-            product: 1848abb7596cc1cfd31010334b8b274da0859d13
-          - tag: fixed
-            product: 4464b6b4ff20943244288771cd29ce18311d5c65
-    continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -27,11 +17,11 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/r07"
           cp tools/worldbook-preservation/* "$RUNNER_TEMP/r07/"
-          git fetch --no-tags --depth=1 origin ${{ matrix.product }}
-          git checkout --detach ${{ matrix.product }}
+          git fetch --no-tags --depth=1 origin 3a310c97cd5f9723a60b5000181938c96b859359
+          git checkout --detach 3a310c97cd5f9723a60b5000181938c96b859359
           mkdir -p tools/worldbook-preservation
           cp "$RUNNER_TEMP/r07/"* tools/worldbook-preservation/
-          python3 tools/worldbook-preservation/prepare-blank-source.py ${{ matrix.product }}
+          python3 tools/worldbook-preservation/prepare-blank-fixed.py 3a310c97cd5f9723a60b5000181938c96b859359
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -48,7 +38,7 @@ jobs:
         working-directory: app
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.domain.card.WorldBookBlankSourceBoundaryTest --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.domain.card.WorldBookSourcePreservationTest --tests com.example.chatbar.domain.card.WorldBookBlankSourceBoundaryTest --tests com.example.chatbar.domain.card.WorldBookMigrationTest --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
       - name: Record actual source and raw test outcome
         if: always()
         run: |
@@ -59,7 +49,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: worldbook-blank-source-${{ matrix.tag }}-original
+          name: worldbook-blank-fixed-original
           path: |
             app/app/build/r07-evidence/
             app/app/build/test-results/testDebugUnitTest/
