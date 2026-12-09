@@ -126,7 +126,7 @@ class LanSyncGroupDependenciesTest {
         val result = f.service { _, path, _ ->
             LanSyncResourceBudget(minimumFreeBytes = Long.MAX_VALUE).requireSpace(path.parent, 0)
         }.inspect(reconciled, metadata, unit)
-        assertEquals(LanSyncGroupDependencyStage.LOCAL_STORAGE_BLOCKED, result.stage)
+        assertEquals("LOCAL_STORAGE_BLOCKED", result.stage.name)
         assertEquals("SYNC_DISK_SPACE", result.code)
         assertNull(result.rejectedPart); assertNull(result.available)
         val image = f.prepared.unit.dependencies.single()
@@ -172,7 +172,7 @@ class LanSyncGroupDependenciesTest {
             }
         }
         val result = f.service(backend).inspect(reconciled, metadata, unit)
-        assertEquals(LanSyncGroupDependencyStage.LOCAL_STORAGE_BLOCKED, result.stage)
+        assertEquals("LOCAL_STORAGE_BLOCKED", result.stage.name)
         assertEquals("SYNC_DISK_SPACE", result.code)
         assertNull(result.rejectedPart); assertNull(result.available)
         assertEquals(LanSyncGroupDependencyStage.UNIT_CONTENT_AVAILABLE,
