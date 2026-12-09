@@ -1,0 +1,66 @@
+name: Raw save intent integration
+on:
+  push:
+    branches: [validation/android-worldbook-raw-save-20261210]
+permissions:
+  contents: read
+jobs:
+  save:
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - tag: baseline
+            product: 1848abb7596cc1cfd31010334b8b274da0859d13
+            extra: ''
+          - tag: integration
+            product: 86af350ca8d89269654cc2cee1270f2202fbd0b3
+            extra: '--tests com.example.chatbar.data.local.PreservedEntityJsonTest'
+    continue-on-error: ${{ matrix.tag == 'baseline' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      CHATBAR_SUPABASE_URL: https://synthetic.invalid
+      CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preserve scoped tests and checkout exact source
+        run: |
+          mkdir -p "$RUNNER_TEMP/raw-save"
+          cp tools/raw-save-review/* "$RUNNER_TEMP/raw-save/"
+          git fetch --no-tags --depth=1 origin ${{ matrix.product }}
+          git checkout --detach ${{ matrix.product }}
+          mkdir -p tools/raw-save-review
+          cp "$RUNNER_TEMP/raw-save/"* tools/raw-save-review/
+          python3 tools/raw-save-review/prepare-save-review.py ${{ matrix.product }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+      - name: Actual repository save and explicit overwrite entry points
+        working-directory: app
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.ordinaryCardSaveWithoutMigrationRetainsRawFields --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.ordinaryWorldBookSaveWithoutMigrationRetainsRawFields --tests com.example.chatbar.data.repository.RepositoryRawSaveIntentTest ${{ matrix.extra }} --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+      - name: Keep exact source and actual raw results
+        if: always()
+        run: |
+          mkdir -p app/app/build/raw-save-evidence
+          git rev-parse HEAD > app/app/build/raw-save-evidence/source-sha.txt
+          git diff -- app/app/src/main > app/app/build/raw-save-evidence/main-source-diff.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: raw-save-${{ matrix.tag }}-original
+          path: |
+            app/app/build/raw-save-evidence/
+            app/app/build/test-results/testDebugUnitTest/
+            app/app/build/reports/tests/testDebugUnitTest/
