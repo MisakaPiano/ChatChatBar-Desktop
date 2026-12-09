@@ -83,7 +83,7 @@ class LanSyncRecoveryVault(
     /** Prepublication source custody, including raw local choices; not a publication/approval receipt. */
     fun checkpointSource(dataRoot: Path, current: LanSyncCapture, group: SyncStoreId, revision: String,
         projection: LanSyncProjection = LanSyncProjection()): LanSyncRecoveryEntry? = withEntry(revision) {
-        current.snapshot.validate(); LanSyncMissingFormat.validateLocal(current.snapshot); projection.validate()
+        current.snapshot.validate(); LanSyncLocalCapture.validate(current.snapshot); projection.validate()
         if (current.snapshot.records.isEmpty()) {
             require(!Files.exists(directory(revision), LinkOption.NOFOLLOW_LINKS)) { "SYNC_RECOVERY_PLAN_CHANGED" }
             return@withEntry null
@@ -269,7 +269,7 @@ class LanSyncRecoveryVault(
             stored.copy(protocol = LAN_SYNC_PROTOCOL, records = stored.records.map { it.copy(body = LanSyncScope.normalize(it.type, it.body)) })
         }
         compatible.validate()
-        if (entry.hasLocalOriginals && stored.protocol == LAN_SYNC_PROTOCOL) LanSyncMissingFormat.validateLocal(compatible)
+        if (entry.hasLocalOriginals && stored.protocol == LAN_SYNC_PROTOCOL) LanSyncLocalCapture.validate(compatible)
         else LanSyncScope.validateGraph(compatible)
         require(compatible.deviceId == entry.sourceDevice) { "SYNC_RECOVERY_DAMAGED" }
         val hashes = compatible.hashes()
@@ -310,7 +310,7 @@ class LanSyncRecoveryVault(
                 val (body, hash) = LanSyncJsonFiles.readEntity(file, budget.maximumRecordBytes, metadataBudget)
                 require(hash == original.hash) { "SYNC_RECOVERY_DAMAGED" }
                 val record = LanSyncRecord(type, requireNotNull(LanSyncScope.identity(type, body)) { "SYNC_RECOVERY_SOURCE" }, body)
-                LanSyncScope.validateRecord(record)
+                LanSyncScope.validateRecord(record, allowLocalWaitingMemory = entry.hasLocalOriginals)
                 val wireKey = projection.rewrite(listOf(record)).single().key
                 if (wireKey in keys) put(wireKey, JsonObject(body.filterKeys(fields::contains)))
             }

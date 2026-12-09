@@ -55,7 +55,7 @@ object LanSyncGroupNativePlanner {
         val source = current.snapshot.let { it.copy(records = Collections.unmodifiableList(it.records.toList()),
             resources = Collections.unmodifiableMap(it.resources.toMap()), coveredTypes = Collections.unmodifiableSet(it.coveredTypes.toSet()),
             excludedTypes = Collections.unmodifiableSet(it.excludedTypes.toSet())) }
-        source.validate(); LanSyncMissingFormat.validateLocal(source)
+        source.validate(); LanSyncLocalCapture.validate(source)
         require(!reconciled.trustBlocked && reconciled.history != null && reconciled.ledgerCheckpoint != null) { "SYNC_GROUP_NATIVE_TRUST_VIEW" }
         val history = reconciled.history.snapshot(); val checkpoint = reconciled.ledgerCheckpoint
         recordEvidence.requireView(history, checkpoint)
@@ -84,6 +84,7 @@ object LanSyncGroupNativePlanner {
         val rows = linkedMapOf<String, LanSyncGroupNativeUnit>()
         val forks = history.authorForks()
         val missingFormats = LanSyncMissingFormat.units(source)
+        val waitingMemory = LanSyncLocalCapture.waitingUnits(source)
         for (unit in allUnits) {
             val before = applied[unit]; val local = hashes[unit]; val frontier = history.frontier(unit)
             val references = frontier.map { it.version }.toSet()
@@ -112,6 +113,7 @@ object LanSyncGroupNativePlanner {
             if (unit in current.blockedResourceUnits) {
                 val code = when (unit) {
                     in missingFormats -> LanSyncMissingFormat.CODE
+                    in waitingMemory -> LanSyncLocalCapture.MEMORY_WAITING
                     in current.missingImageUnits -> LanSyncMissingImage.CODE
                     else -> "SYNC_GROUP_LOCAL_RESOURCE_BLOCKED"
                 }
@@ -225,8 +227,8 @@ object LanSyncGroupNativePlanner {
             }
             try {
                 val candidate = replace(target, ready, rows)
-                LanSyncMissingFormat.requireRetained(source, candidate)
-                candidate.validate(); LanSyncMissingFormat.validateLocal(candidate)
+                LanSyncLocalCapture.requireRetained(source, candidate)
+                candidate.validate(); LanSyncLocalCapture.validate(candidate)
                 val expectedHashes = target.hashes().toMutableMap()
                 ready.forEach { unit -> rows.getValue(unit).frontiers.single().change.valueHash.let { if (it == null) expectedHashes.remove(unit) else expectedHashes[unit] = it } }
                 require(candidate.hashes() == expectedHashes) { "SYNC_GROUP_NATIVE_COMPONENT_REGROUPED" }
@@ -256,7 +258,7 @@ object LanSyncGroupNativePlanner {
         val references = LanSyncScope.referencedResources(rows)
         val snapshot = native.before.copy(records = Collections.unmodifiableList(rows), resources = Collections.unmodifiableMap(
             (native.before.resources + native.plan.snapshot.resources).filterKeys(references::contains)))
-        snapshot.validate(); LanSyncMissingFormat.validateLocal(snapshot)
+        snapshot.validate(); LanSyncLocalCapture.validate(snapshot)
         val units = native.units.mapValues { (unit, row) -> if (unit in blocked &&
             row.code != RECOVERY_HELD &&
             row.stage != LanSyncGroupNativeStage.UNCHANGED && row.stage != LanSyncGroupNativeStage.LOCAL_RESOURCE_BLOCKED)

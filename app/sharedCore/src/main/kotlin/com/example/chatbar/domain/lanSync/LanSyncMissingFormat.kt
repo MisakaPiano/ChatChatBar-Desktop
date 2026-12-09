@@ -16,9 +16,6 @@ internal object LanSyncMissingFormat {
         return snapshot.units().filterValues { records -> records.any { it.key in keys } }.keys
     }
 
-    fun validateLocal(snapshot: LanSyncSnapshot) = LanSyncScope.validateGraph(snapshot,
-        allowLocalMissingImages = true, retainedMissingFormats = references(snapshot))
-
     fun requireRetained(before: LanSyncSnapshot, after: LanSyncSnapshot) {
         val retained = references(before)
         require(references(after).all { (key, format) -> retained[key] == format }) { "SYNC_MISSING_FORMAT" }

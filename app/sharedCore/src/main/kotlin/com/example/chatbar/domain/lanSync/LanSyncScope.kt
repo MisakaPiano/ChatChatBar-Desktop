@@ -88,7 +88,9 @@ object LanSyncScope {
     internal fun relativePath(record: LanSyncRecord) = if (isSingleton(record.type)) "entities/${record.type}.json"
         else "entities/${record.type}/${storageId(record)}.json"
 
-    fun validateRecord(record: LanSyncRecord) {
+    fun validateRecord(record: LanSyncRecord) = validateRecord(record, allowLocalWaitingMemory = false)
+
+    internal fun validateRecord(record: LanSyncRecord, allowLocalWaitingMemory: Boolean) {
         val serializer = requireNotNull(schemas[record.type]) { "SYNC_UNSUPPORTED_TYPE" }
         val body = record.body
         lanSyncJson.decodeFromJsonElement(serializer, body)
@@ -103,7 +105,8 @@ object LanSyncScope {
         // Pending state-machine journals have their own owner; do not transport an active transaction.
         if (record.type == "chat_sessions") {
             listOf("memoryUpdateStatus", "memoryArchiveStatus", "memoryHeadStatus").forEach {
-                require((body[it] as? JsonPrimitive)?.contentOrNull !in setOf("UPDATING", "WAITING_FOR_NETWORK")) { "SYNC_BUSY_MEMORY" }
+                val status = (body[it] as? JsonPrimitive)?.contentOrNull
+                require(status != "UPDATING" && (allowLocalWaitingMemory || status != "WAITING_FOR_NETWORK")) { "SYNC_BUSY_MEMORY" }
             }
         }
     }
@@ -111,8 +114,8 @@ object LanSyncScope {
     fun validateGraph(snapshot: LanSyncSnapshot) = validateGraph(snapshot, allowLocalMissingImages = false)
 
     internal fun validateGraph(snapshot: LanSyncSnapshot, allowLocalMissingImages: Boolean,
-        retainedMissingFormats: Map<String, String> = emptyMap()) {
-        snapshot.records.forEach(::validateRecord)
+        retainedMissingFormats: Map<String, String> = emptyMap(), allowLocalWaitingMemory: Boolean = false) {
+        snapshot.records.forEach { validateRecord(it, allowLocalWaitingMemory) }
         LanSyncStudioCurrent.validateGraph(snapshot.records)
         require(snapshot.records.none { it.type == "format_cards" && it.body["isDefault"] != JsonPrimitive(false) }) { "SYNC_DEVICE_DEFAULT_ON_WIRE" }
         require(snapshot.records.none { it.type == "moment_tasks" && it.body["requiresLocalScheduleApproval"] != JsonPrimitive(true) }) { "SYNC_SCHEDULE_AUTHORITY_ON_WIRE" }

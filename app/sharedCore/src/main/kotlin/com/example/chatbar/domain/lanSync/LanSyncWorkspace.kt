@@ -75,8 +75,8 @@ class LanSyncWorkspace(val dataRoot: Path, private val stateRoot: Path,
         capture(deviceId, projection, isolateLocalImages).use { current ->
         plan.snapshot.validate()
         if (isolateLocalImages) {
-            LanSyncMissingFormat.requireRetained(current.snapshot, plan.snapshot)
-            LanSyncMissingFormat.validateLocal(plan.snapshot)
+            LanSyncLocalCapture.requireRetained(current.snapshot, plan.snapshot)
+            LanSyncLocalCapture.validate(plan.snapshot)
         } else LanSyncScope.validateGraph(plan.snapshot)
         require(current.snapshot.hashes() == expected) { "SYNC_LOCAL_CHANGED_REVIEW_AGAIN" }
         requireRetainedUnits(current, plan.snapshot, isolateLocalImages)
@@ -218,7 +218,7 @@ class LanSyncWorkspace(val dataRoot: Path, private val stateRoot: Path,
                     require(records.size < 100_000) { "SYNC_RECORD_LIMIT" }
                     val (body, sourceHash) = LanSyncJsonFiles.readEntity(file, budget.maximumRecordBytes, metadataBudget)
                     val id = requireNotNull(LanSyncScope.identity(type, body)) { "SYNC_ENTITY_ID" }
-                    val original = LanSyncRecord(type, id, body); LanSyncScope.validateRecord(original)
+                    val original = LanSyncRecord(type, id, body); LanSyncScope.validateRecord(original, allowLocalWaitingMemory = isolateLocalImages)
                     val relative = dataRoot.relativize(file).toString().replace('\\', '/')
                     require(relative == LanSyncScope.relativePath(original)) { "SYNC_STORAGE_ID" }
                     chargeIndex(768 + 8L * (relative.length + id.length))
@@ -306,12 +306,12 @@ class LanSyncWorkspace(val dataRoot: Path, private val stateRoot: Path,
         val projected = projection.rewrite(records)
         val snapshot = LanSyncSnapshot(deviceId = deviceId, records = projected, resources = resources, excludedTypes = excluded)
         snapshot.validate()
-        if (isolateLocalImages) LanSyncMissingFormat.validateLocal(snapshot) else LanSyncScope.validateGraph(snapshot)
+        if (isolateLocalImages) LanSyncLocalCapture.validate(snapshot) else LanSyncScope.validateGraph(snapshot)
         val blockedUnits = if (blockedRecords.isEmpty()) {
-            if (isolateLocalImages) LanSyncMissingFormat.units(snapshot) else emptySet()
+            if (isolateLocalImages) LanSyncLocalCapture.blockedUnits(snapshot) else emptySet()
         } else {
             val projectedKeys = records.indices.mapNotNull { index -> projected[index].key.takeIf { records[index].key in blockedRecords } }.toSet()
-            snapshot.units().filterValues { unit -> unit.any { it.key in projectedKeys } }.keys.toSet() + LanSyncMissingFormat.units(snapshot)
+            snapshot.units().filterValues { unit -> unit.any { it.key in projectedKeys } }.keys.toSet() + LanSyncLocalCapture.blockedUnits(snapshot)
         }
         returned = true
         return LanSyncCapture(snapshot, blobs, sourceFiles, scratch::close, blockedUnits,
@@ -389,8 +389,8 @@ class LanSyncWorkspace(val dataRoot: Path, private val stateRoot: Path,
         val current = capture(deviceId, projection, isolateLocalImages)
         try {
         if (isolateLocalImages) {
-            LanSyncMissingFormat.requireRetained(current.snapshot, plan.snapshot)
-            LanSyncMissingFormat.validateLocal(plan.snapshot)
+            LanSyncLocalCapture.requireRetained(current.snapshot, plan.snapshot)
+            LanSyncLocalCapture.validate(plan.snapshot)
         } else LanSyncScope.validateGraph(plan.snapshot)
         require(current.snapshot.hashes() == expected) { "SYNC_LOCAL_CHANGED_REVIEW_AGAIN" }
         requireRetainedUnits(current, plan.snapshot, isolateLocalImages)

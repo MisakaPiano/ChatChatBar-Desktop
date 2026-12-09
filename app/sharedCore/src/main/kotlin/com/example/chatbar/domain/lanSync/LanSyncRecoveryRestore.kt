@@ -25,9 +25,10 @@ object LanSyncRecoveryRestore {
         require(revision.matches(Regex("[a-f0-9-]{36}")) && revision != entry.transaction) { "SYNC_RECOVERY_REVISION" }
         require(entry.sourceDevice == old.deviceId && current.deviceId == (entry.custodyDevice ?: entry.sourceDevice)) { "SYNC_RECOVERY_DEVICE" }
         old.validate(); current.validate()
-        if (entry.hasLocalOriginals) LanSyncMissingFormat.validateLocal(old) else LanSyncScope.validateGraph(old)
-        LanSyncMissingFormat.validateLocal(current)
+        if (entry.hasLocalOriginals) LanSyncLocalCapture.validate(old) else LanSyncScope.validateGraph(old)
+        LanSyncLocalCapture.validate(current)
         require(unit in affected) { "SYNC_RECOVERY_UNIT" }
+        require(unit !in LanSyncLocalCapture.waitingUnits(old)) { LanSyncLocalCapture.MEMORY_WAITING }
         require(unit !in LanSyncMissingFormat.units(old)) { LanSyncMissingFormat.CODE }
         val unavailable = LanSyncMissingImage.units(old)
         require(unit !in unavailable) { LanSyncMissingImage.CODE }
@@ -55,8 +56,8 @@ object LanSyncRecoveryRestore {
         val resourceIds = LanSyncScope.referencedResources(records)
         val resources = (current.resources + old.resources).filterKeys(resourceIds::contains)
         val snapshot = current.copy(records = records, resources = resources)
-        LanSyncMissingFormat.requireRetained(current, snapshot)
-        snapshot.validate(); LanSyncMissingFormat.validateLocal(snapshot)
+        LanSyncLocalCapture.requireRetained(current, snapshot)
+        snapshot.validate(); LanSyncLocalCapture.validate(snapshot)
         val expected = current.hashes()
         val restoredHashes = snapshot.hashes()
         val binding = lanSyncHash(buildJsonObject {

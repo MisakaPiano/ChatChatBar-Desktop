@@ -13,11 +13,12 @@ object LanSyncGroupDisplay {
     fun missingLocalImageNotice(code: String?): String? =
         when (code) {
             LanSyncMissingImage.CODE -> "本机会话的图片文件缺失。会话记录和附件引用已保留，其他会话可继续同步。"
+            LanSyncLocalCapture.MEMORY_WAITING -> "本机会话的记忆维护正在等待网络。原会话和记忆已保留，其他独立会话可继续同步。请恢复网络，在原会话的记忆页面重试维护后，再点「立即检查」。"
             LanSyncMissingFormat.CODE -> "本机会话引用的格式卡已缺失。原会话已保留，其他会话可继续同步。请在该会话设置中明确选择现有格式卡或取消指定，再点「立即检查」。"
             else -> null
         }
 
-    const val blockedResolutionImageNotice = "这组内容有本机图片或格式卡缺失，或图片无法处理。可以先暂缓。格式卡缺失时，请先在原会话设置选择现有格式卡或取消指定。请补回可读的原图。如果需要替换，请先另存仍有的原件，再从原会话的编辑消息入口移除旧图片并添加兼容图片。完成后在设备组点「立即检查」并重新打开详情。"
+    const val blockedResolutionImageNotice = "这组内容有本机图片或格式卡缺失、图片无法处理，或记忆维护正在等待网络。可以先暂缓。记忆等待时，请恢复网络并到原会话的记忆页面重试维护。格式卡缺失时，请先在原会话设置选择现有格式卡或取消指定。请补回可读的原图。如果需要替换，请先另存仍有的原件，再从原会话的编辑消息入口移除旧图片并添加兼容图片。完成后在设备组点「立即检查」并重新打开详情。"
 
     fun nativeStageLabel(row: LanSyncGroupNativeUnit): String = when (row.stage) {
         LanSyncGroupNativeStage.UNCHANGED -> "无变化"
@@ -30,7 +31,8 @@ object LanSyncGroupDisplay {
         LanSyncGroupNativeStage.AUTHOR_FORK -> "同一设备版本分叉"
         LanSyncGroupNativeStage.WAITING_DEPENDENCY -> dependencyLabel(row.dependencyStatuses.values.singleOrNull())
         LanSyncGroupNativeStage.LOCAL_RESOURCE_BLOCKED ->
-            if (row.code == LanSyncMissingFormat.CODE) "本机会话格式卡缺失"
+            if (row.code == LanSyncLocalCapture.MEMORY_WAITING) "本机会话记忆等待网络"
+            else if (row.code == LanSyncMissingFormat.CODE) "本机会话格式卡缺失"
             else if (missingLocalImageNotice(row.code) != null) "本机图片文件缺失" else "本会话图片暂缓处理"
         LanSyncGroupNativeStage.RECORD_REVIEW -> "记录归属待核对"
         LanSyncGroupNativeStage.DEPENDENCY_HELD -> "关联内容暂缓"

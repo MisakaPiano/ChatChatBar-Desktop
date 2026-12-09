@@ -15,6 +15,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonObject
 import kotlin.test.*
 
 /** Real maintenance producer and signed native nodes; the network protection result is synthetic. */
@@ -22,7 +24,7 @@ class LanSyncMemoryNetworkWaitTest {
     private fun fixture(work: suspend (Fixture) -> Unit): Unit = runBlocking {
         val root = Files.createTempDirectory("synthetic-memory-wait-sync-").toRealPath()
         val f = Fixture(root)
-        try { withTimeout(30_000) { work(f) } }
+        try { withTimeout(60_000) { work(f) } }
         finally { f.close(); check(root.toFile().deleteRecursively()) }
     }
 
@@ -40,6 +42,7 @@ class LanSyncMemoryNetworkWaitTest {
             longTermMemoryEnabled = true, createdAt = 1, updatedAt = 1)
         val independent = ChatSession("independent-b", "card-b", "Synthetic independent conversation",
             longTermMemoryEnabled = false, createdAt = 2, updatedAt = 2)
+        @Volatile var allowHead = false
         val aiCalls = AtomicInteger()
         val networkChecks = AtomicInteger()
         val ownedJob = SupervisorJob()
@@ -69,7 +72,11 @@ class LanSyncMemoryNetworkWaitTest {
             override suspend fun compression(model: ModelConfig, kind: MemoryCompressionKind, forcedConsumedChildIds: List<String>,
                 renderedChildren: String, onStreamingSummary: ((String) -> Unit)?, validate: (CompressionResponse) -> Unit): CompressionResponse = forbidden()
             override suspend fun head(model: ModelConfig, mode: MemoryHeadUpdateMode, throughT: Long, currentHead: String,
-                archive: String, sourceTurns: String, validate: (HeadResponse) -> Unit): HeadResponse = forbidden()
+                archive: String, sourceTurns: String, validate: (HeadResponse) -> Unit): HeadResponse {
+                if (!allowHead) return forbidden()
+                aiCalls.incrementAndGet()
+                return HeadResponse(throughT, location = "Synthetic square", goals = "Continue safely").also(validate)
+            }
         }
         val service = LongTermMemoryService(chats, memories, settings, ai, ContextWindowManager())
         val owner = LongTermMemoryAutoMaintenanceCoordinator(platform, scope, chats, settings,
@@ -117,7 +124,7 @@ class LanSyncMemoryNetworkWaitTest {
         assertEquals("SYNC_BUSY_MEMORY", assertFailsWith<IllegalArgumentException> { LanSyncScope.validateRecord(record) }.message,
             "Untrusted/wire record validation must stay strict")
 
-        // Current production fails here with SYNC_BUSY_MEMORY before reaching the independent unit.
+        // The original production counter fails here before reaching the independent unit.
         val view = origin.inspect()
         val held = requireNotNull(view.plan).units.getValue("conversation/${f.waiting.id}")
         assertEquals(LanSyncGroupNativeStage.LOCAL_RESOURCE_BLOCKED, held.stage)
@@ -137,6 +144,63 @@ class LanSyncMemoryNetworkWaitTest {
         assertEquals(MemoryUpdateStatus.WAITING_FOR_NETWORK, f.chats.getSession(f.waiting.id)?.memoryArchiveStatus)
         assertEquals("SYNC_GROUP_LOCAL_MEMORY_WAITING", f.source.open().inspect().plan!!.units.getValue("conversation/${f.waiting.id}").code)
         assertEquals(0, f.aiCalls.get())
+        // Resume through the real owner; never forge IDLE in the captured data.
+        // Complete three source turns so the real HEAD owner has a legitimate successful retry.
+        f.chats.addMessage(ChatMessage.create(f.waiting.id, MessageRole.ASSISTANT, "Synthetic first answer"))
+        repeat(2) { index ->
+            f.chats.addMessage(ChatMessage.create(f.waiting.id, MessageRole.USER, "Synthetic continued turn $index"))
+            f.chats.addMessage(ChatMessage.create(f.waiting.id, MessageRole.ASSISTANT, "Synthetic answer $index"))
+        }
+        f.allowHead = true
+        f.owner.selectSession(f.waiting.id)
+        requireNotNull(f.networkRestored).invoke()
+        withTimeout(25_000) {
+            f.chats.sessions.first { rows -> rows.any { it.id == f.waiting.id &&
+                it.memoryArchiveStatus == MemoryUpdateStatus.IDLE && it.memoryHeadStatus == MemoryUpdateStatus.IDLE } }
+            f.owner.runningSessions.first { f.waiting.id !in it }
+        }
+        val resumed = f.source.open()
+        val ready = resumed.inspect()
+        assertEquals(LanSyncGroupNativeStage.LOCAL_PROPOSAL, ready.plan!!.units.getValue("conversation/${f.waiting.id}").stage)
+        f.source.send(resumed, resumed.commit(ready.review(setOf("conversation/${f.waiting.id}"))))
+        receiver.apply(requireNotNull(f.target.scan(receiver).plan))
+        val received = ChatRepository(JsonFileStorage(f.target.data)).getMessages(f.waiting.id)
+        assertEquals(6, received.size)
+        assertEquals(1, received.count { it.content == "Retained user message in waiting conversation" })
+        assertEquals(1, f.aiCalls.get())
+    }
+
+    @Test fun waitingEnrollmentRetainsTheUnitAndCannotBypassStrictWireOrExplicitChoices(): Unit = fixture { f ->
+        f.enterWaitingThenSwitchAndReconnect()
+        val before = f.waitingOriginals()
+        val node = f.source.enroll()
+        val unit = "conversation/${f.waiting.id}"
+        val view = node.inspect()
+        assertEquals(LanSyncGroupNativeStage.LOCAL_RESOURCE_BLOCKED, view.plan!!.units.getValue(unit).stage)
+        assertNotNull(LanSyncGroupDisplay.missingLocalImageNotice(LanSyncLocalCapture.MEMORY_WAITING))
+        val local = LanSyncGroupResolutionSource.Local
+        assertFailsWith<IllegalArgumentException> { node.prepareResolution(mapOf(unit to LanSyncGroupResolutionChoice.Keep(local))) }
+        assertFailsWith<IllegalArgumentException> { node.prepareResolution(mapOf(unit to LanSyncGroupResolutionChoice.Keep(local, mapOf("copy" to local)))) }
+        f.source.workspace.captureGroup(f.group.identities[0].fingerprint).use { capture ->
+            assertEquals("SYNC_BUSY_MEMORY", assertFailsWith<IllegalArgumentException> { LanSyncScope.validateGraph(capture.snapshot) }.message)
+            assertEquals(LanSyncLocalCapture.MEMORY_WAITING, assertFailsWith<IllegalArgumentException> {
+                LanSyncGroupUnitCodec(f.source.base).prepare(capture, unit).close()
+            }.message)
+            assertEquals("SYNC_BUSY_MEMORY", assertFailsWith<IllegalArgumentException> {
+                LanSyncGroupUnitCodec(f.source.base).prepareValidated(capture.snapshot, unit, capture.snapshot.units().getValue(unit)).close()
+            }.message)
+            val dropped = capture.snapshot.copy(records = capture.snapshot.records.filter { it.unit != unit })
+            assertEquals(LanSyncLocalCapture.MEMORY_WAITING, assertFailsWith<IllegalArgumentException> {
+                LanSyncLocalCapture.requireRetained(capture.snapshot, dropped)
+            }.message)
+            val changed = capture.snapshot.copy(records = capture.snapshot.records.map { row -> if (row.type == "chat_sessions" && row.id == f.waiting.id)
+                row.copy(body = JsonObject(row.body + ("memoryHeadStatus" to JsonPrimitive("UPDATING")))) else row })
+            assertEquals("SYNC_BUSY_MEMORY", assertFailsWith<IllegalArgumentException> { LanSyncLocalCapture.validate(changed) }.message)
+        }
+        val later = node.prepareResolution(mapOf(unit to LanSyncGroupResolutionChoice.Later))
+        assertNull(node.resolve(later.acknowledge(later.binding, later.requiredBindings, later.requiredRestorations)))
+        assertTrue(f.source.open().inspect().resolutions.any { it.operation == later.operation && unit in it.heldUnits && !it.applied })
+        before.forEach { (path, bytes) -> assertContentEquals(bytes, Files.readAllBytes(f.source.data.resolve(path))) }
     }
 
     @Test fun activeMemoryAndPendingRepositoryJournalRemainHardRefusals(): Unit = fixture { f ->
