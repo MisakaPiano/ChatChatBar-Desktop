@@ -329,7 +329,10 @@ class JsonFileStorage(private val context: Context) {
     }
 
     @OptIn(ExperimentalSerializationApi::class)
-    private fun <T : Any> writeJsonFile(file: File, entity: T, serializer: KSerializer<T>) {
+    private fun <T : Any> writeJsonFile(
+        file: File, entity: T, serializer: KSerializer<T>, representationFrom: T? = null,
+        representationFile: File = file, checkActive: () -> Unit = {}
+    ) {
         // Android's backup rules exclude the settings file and its interrupted writes.
         val stagingDir = if (file.name == "app_settings.json" && file.parentFile?.name == ENTITIES_DIR) {
             File(file.parentFile, ".app-settings-staging").also { it.mkdirs() }
@@ -337,8 +340,14 @@ class JsonFileStorage(private val context: Context) {
         val tempFile = File(stagingDir, ".${file.name}.${UUID.randomUUID()}.tmp")
         try {
             tempFile.outputStream().buffered().use { output ->
-                json.encodeToStream(serializer, entity, output)
+                if (representationFrom == null) json.encodeToStream(serializer, entity, output)
+                else PreservedEntityJson.rewrite(representationFile, output, representationFrom, entity, serializer, json, checkActive)
             }
+            if (representationFrom != null) {
+                val staged = tempFile.inputStream().buffered().use { json.decodeFromStream(serializer, it) }
+                if (staged != entity) throw IOException("扩展字段保全后的已建模数据不一致，原记录未修改")
+            }
+            checkActive()
             SaveSlotRestoreJournal.captureEntityChange(file)
             try {
                 Files.move(
@@ -382,6 +391,41 @@ class JsonFileStorage(private val context: Context) {
             writeJsonFile(file, entity, serializer)
 
             // 更新缓存
+            val flow = getCacheFlow<T>(entityType)
+            flow.value = flow.value + (id to entity)
+        }
+    }
+
+    /** Ordinary edit of this identity. Explicit replacement keeps saveEntity semantics. */
+    @OptIn(ExperimentalSerializationApi::class)
+    internal suspend fun <T : Any> saveEntityPreservingRepresentation(
+        entityType: String, id: String, entity: T, serializer: KSerializer<T>,
+        identityOf: (T) -> String
+    ) = mutateEntities(entityType, changedIds = { setOf(id) }) {
+        withContext(Dispatchers.IO) {
+            val caller = currentCoroutineContext()
+            caller.ensureActive()
+            require(identityOf(entity) == id)
+            val file = entityFile(entityType, id)
+            val current = try {
+                decodeStoredJson(file, serializer)
+            } catch (_: NoSuchFileException) {
+                null
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                throw IOException("无法读取待编辑的原记录，未修改文件；明确覆盖请使用替换入口", error)
+            }
+            if (current != null && identityOf(current) != id) {
+                throw IOException("原记录身份与待编辑对象不一致，未修改文件")
+            }
+            try {
+                writeJsonFile(file, entity, serializer, representationFrom = current,
+                    checkActive = { caller.ensureActive() })
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                if (error is IOException) throw error
+                throw IOException("无法安全保留原记录扩展字段，未修改文件", error)
+            }
             val flow = getCacheFlow<T>(entityType)
             flow.value = flow.value + (id to entity)
         }

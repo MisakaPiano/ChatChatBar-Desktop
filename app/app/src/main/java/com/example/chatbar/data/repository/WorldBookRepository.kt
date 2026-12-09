@@ -38,6 +38,13 @@ class WorldBookRepository(private val storage: JsonFileStorage) {
     }
 
     suspend fun save(book: WorldBook) {
+        storage.saveEntityPreservingRepresentation(ENTITY_TYPE, book.id,
+            book.copy(updatedAt = System.currentTimeMillis()), WorldBook.serializer()) { it.id }
+        refreshCache()
+    }
+
+    /** Explicit replacement/recovery is separate from editing an existing representation. */
+    suspend fun replace(book: WorldBook) {
         storage.saveEntity(ENTITY_TYPE, book.id, book.copy(updatedAt = System.currentTimeMillis()), WorldBook.serializer())
         refreshCache()
     }

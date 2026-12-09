@@ -101,7 +101,7 @@ class CharacterCardTransferService(
                 createdAt = existing.createdAt
             )
             try {
-                repository.save(replacement)
+                repository.replace(replacement)
             } catch (error: Throwable) {
                 cleanupFailedSave(replacement, error)
                 throw error
