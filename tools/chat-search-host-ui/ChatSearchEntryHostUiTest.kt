@@ -235,16 +235,27 @@ class ChatSearchEntryHostUiTest {
     private data class ImeFrameGate(val awaiter: Any, val continuation: CancellableContinuation<*>, val trace: List<StackTraceElement>)
     private fun imeFrameWait(removeUntilReleased: Boolean = false): ImeFrameGate? = rule.runOnUiThread {
         val clock = broadcastClock()
-        val lock = requireNotNull(field(clock, "lock"))
+        // This pinned runtime owns pending frames through AwaiterQueue, not a clock list.
+        val queue = requireNotNull(field(clock, "queue"))
+        val lock = requireNotNull(field(queue, "lock"))
         synchronized(lock) {
-            @Suppress("UNCHECKED_CAST")
-            val awaiters = requireNotNull(field(clock, "awaiters")) as MutableList<Any>
-            for (awaiter in awaiters.toList()) {
-                val continuation = requireNotNull(field(awaiter, "continuation")) as CancellableContinuation<*>
+            val pending = requireNotNull(field(queue, "awaiters")) as androidx.collection.ObjectList<*>
+            val awaiters = (0 until pending.size).mapNotNull { pending[it] }
+            for (awaiter in awaiters) {
+                val continuation = field(awaiter, "continuation") as? CancellableContinuation<*> ?: continue
                 val trace = continuationTrace(continuation)
                 // Fixed e11 production line1112 is the IME effect's withFrameNanos.
                 if (trace.any { it.fileName == "ChatScreen.kt" && it.lineNumber == 1112 }) {
-                    if (removeUntilReleased) check(awaiters.remove(awaiter))
+                    if (removeUntilReleased) {
+                        // Use the queue's real dispatch operation so its version/count and
+                        // cancellation bookkeeping remain valid. Hold only this original
+                        // awaiter; forward all others through their original resume method.
+                        val dispatch: (Any) -> Unit = { other ->
+                            if (other !== awaiter) resumeFrameAwaiter(other)
+                        }
+                        queue.javaClass.getDeclaredMethod("flushAndDispatchAwaiters", kotlin.jvm.functions.Function1::class.java)
+                            .apply { isAccessible = true }.invoke(queue, dispatch)
+                    }
                     return@synchronized ImeFrameGate(awaiter, continuation, trace)
                 }
             }
@@ -260,10 +271,11 @@ class ChatSearchEntryHostUiTest {
         error("IME Screen frame wait not observed; bottom=$observedImeBottom; clock=${observedFrameClock?.javaClass?.name}")
     }
     private fun releaseImeFrame(gate: ImeFrameGate) {
-        rule.runOnUiThread {
-            gate.awaiter.javaClass.getDeclaredMethod("resume", java.lang.Long.TYPE).apply { isAccessible = true }
-                .invoke(gate.awaiter, rule.mainClock.currentTime * 1_000_000L)
-        }
+        rule.runOnUiThread { resumeFrameAwaiter(gate.awaiter) }
+    }
+    private fun resumeFrameAwaiter(awaiter: Any) {
+        awaiter.javaClass.getDeclaredMethod("resume", java.lang.Long.TYPE).apply { isAccessible = true }
+            .invoke(awaiter, rule.mainClock.currentTime * 1_000_000L)
     }
 
     @Test @Config(sdk = [34])
