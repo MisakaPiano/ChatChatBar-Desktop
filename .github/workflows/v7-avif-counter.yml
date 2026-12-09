@@ -1,0 +1,76 @@
+name: V7 AVIF Desktop source counterexample
+on:
+  push:
+    branches: [codex/v7-avif-counter-20261210]
+permissions:
+  contents: read
+jobs:
+  desktop-counter:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - name: Enable long paths
+        run: git config --global core.longpaths true
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-36 build-tools;36.0.0
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Bind exact unchanged production
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/avif-counter" | Out-Null
+          git fetch --no-tags --depth=1 origin 3cf67f21f8bdb436919f21a7ba715298fbd1094d
+          git diff --name-only 3cf67f21f8bdb436919f21a7ba715298fbd1094d HEAD | Set-Content "$env:RUNNER_TEMP/avif-counter/changed-paths.txt" -Encoding utf8
+          $changes = @(git diff --name-only 3cf67f21f8bdb436919f21a7ba715298fbd1094d HEAD)
+          $expected = @('.github/workflows/v7-avif-counter.yml','app/desktopApp/src/test/kotlin/com/example/chatbar/desktop/DesktopLanSyncAvifTest.kt','tools/lan-sync/fixtures/AVIF_FIXTURE_NOTICE.txt')
+          if (Compare-Object $changes $expected) { throw 'Unexpected source changes' }
+          if (git status --porcelain) { throw 'Dirty source' }
+          git rev-parse HEAD | Set-Content "$env:RUNNER_TEMP/avif-counter/source.txt" -Encoding utf8
+      - name: Run four exact Desktop cases and retain the two expected old failures
+        run: |
+          Push-Location app
+          .\gradlew.bat :desktopApp:test --tests 'com.example.chatbar.desktop.DesktopLanSyncAvifTest' '-Pkotlin.daemon.jvmargs=-Xmx4g' --no-daemon --max-workers=1 --no-parallel --no-build-cache --console=plain --stacktrace 2>&1 | Tee-Object "$env:RUNNER_TEMP/avif-counter/console.log"
+          $env:TEST_EXIT = "$LASTEXITCODE"
+          Pop-Location
+          @'
+          import hashlib,json,os,pathlib,subprocess,xml.etree.ElementTree as ET
+          out=pathlib.Path(os.environ['RUNNER_TEMP'])/'avif-counter'
+          files=list(pathlib.Path('app/desktopApp/build/test-results/test').glob('TEST-*.xml'))
+          assert files, 'NO_ACTUAL_JUNIT_RESULTS'
+          cases=[c for f in files for c in ET.parse(f).getroot().iter('testcase')]
+          failing={'ordinaryAvifKeepsMessageAndOriginalThroughDesktopApply','legacyJpgNamedAvifKeepsMessageAndOriginalThroughDesktopApply'}
+          passing={'ordinaryPngKeepsMessageAndOriginalThroughSameDesktopApply','unrecognizedAndMissingImageInputsRemainRefused'}
+          assert {c.attrib['name'] for c in cases}==failing|passing and len(cases)==4
+          assert all(c.attrib['classname']=='com.example.chatbar.desktop.DesktopLanSyncAvifTest' and c.find('error') is None and c.find('skipped') is None for c in cases)
+          for c in cases:
+           f=c.find('failure')
+           if c.attrib['name'] in failing:
+            assert f is not None and f.attrib['type']=='com.example.chatbar.domain.lanSync.LanSyncImageFormatUnsupported', c.attrib
+            message=f.attrib['message']; prefix=f.attrib['type']+': '
+            if message.startswith(prefix):message=message[len(prefix):]
+            assert message=='SYNC_IMAGE_CODEC_UNAVAILABLE', f.attrib
+            assert 'validateDesktopLanSyncResource' in f.text and 'LanSyncWorkspace.apply' in f.text
+           else:assert f is None, c.attrib
+          assert int(os.environ['TEST_EXIT'])!=0
+          assert not subprocess.check_output(['git','status','--porcelain'],text=True).strip()
+          result=dict(source=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),productionBase='3cf67f21f8bdb436919f21a7ba715298fbd1094d',executed=4,expectedCounterFailures=2,controlsPassed=2,errors=0,skipped=0,scope='Actual Desktop resource admission/apply; AVIF cases fail before display/request/export and do not prove those later stages or Android acceptance')
+          (out/'counter.json').write_text(json.dumps(result,indent=2),encoding='utf-8')
+          print(json.dumps(result))
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: avif-source-counter-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/avif-counter/
+            app/desktopApp/build/test-results/test/TEST-*.xml
+          if-no-files-found: error
