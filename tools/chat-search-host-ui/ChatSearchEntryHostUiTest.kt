@@ -206,21 +206,28 @@ class ChatSearchEntryHostUiTest {
 
     @Test fun targetDeletedAfterWindowLoadBeforeLayoutDoesNotHangOrLoseDraft() {
         val vm = showChat()
+        val gate = ChatViewModel::class.java.getDeclaredField("messagePageMutex").apply { isAccessible = true }.get(vm) as Mutex
+        runBlocking { gate.lock() }
+        var held = true
         searchHere("Ancient needle")
-        rule.mainClock.autoAdvance = false
         try {
             select(ancient)
-            // Apply selection and launch the real Screen effect. Keep subsequent layout
-            // frames paused until the loaded target has been deleted below.
-            rule.mainClock.advanceTimeByFrame()
-            note("stage=selection-frame-delivered; waiting for real VM target window")
+            rule.waitForIdle()
+            // Let the real Screen consume selection normally, blocked at the VM page
+            // mutex. Pause layout only after that, then release the actual page load.
+            rule.mainClock.autoAdvance = false
+            gate.unlock(); held = false
+            note("stage=selection-consumed-with-page-gate; load released while layout paused")
             awaitVm { vm.messages.value.any { it.id == "m0" } }
             note("stage=target-window-loaded; layout remains paused")
             rule.runOnUiThread { vm.deleteMessage("m0") }
             awaitVm { runBlocking { app.chatRepository.getMessage("m0", "s") == null } }
             note("stage=target-deleted-in-real-repository; releasing layout")
             rule.mainClock.advanceTimeByFrame()
-        } finally { rule.mainClock.autoAdvance = true }
+        } finally {
+            if (held) gate.unlock()
+            rule.mainClock.autoAdvance = true
+        }
         rule.waitUntil(15_000) { ShadowToast.getTextOfLatestToast()?.toString()?.contains("无法定位") == true }
         confirmDraft(); hierarchy("deleted-target")
         rule.onNodeWithContentDescription("搜索此会话").assertExists()
