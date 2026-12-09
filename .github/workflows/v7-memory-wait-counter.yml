@@ -1,0 +1,77 @@
+name: V7 memory network waiting counterexample
+on:
+  push:
+    branches: [codex/v7-memory-wait-counter-20261210]
+permissions:
+  contents: read
+jobs:
+  counter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-36 build-tools;36.0.0
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Verify unchanged production and retain exact source
+        run: |
+          mkdir -p "$RUNNER_TEMP/memory-wait"
+          git fetch --no-tags --depth=1 origin 3cf67f21f8bdb436919f21a7ba715298fbd1094d
+          git diff --name-only 3cf67f21f8bdb436919f21a7ba715298fbd1094d HEAD > "$RUNNER_TEMP/memory-wait/changed-paths.txt"
+          python - <<'PY'
+          import os, pathlib
+          changes=set((pathlib.Path(os.environ['RUNNER_TEMP'])/'memory-wait/changed-paths.txt').read_text().splitlines())
+          assert changes == {'.github/workflows/v7-memory-wait-counter.yml', 'app/sharedCore/src/test/kotlin/com/example/chatbar/domain/lanSync/LanSyncMemoryNetworkWaitTest.kt'}, changes
+          PY
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD > "$RUNNER_TEMP/memory-wait/source.txt"
+      - name: Execute two actual cases and require the precise old-production counter
+        run: |
+          set +e
+          (cd app && bash ./gradlew :sharedCore:test --tests 'com.example.chatbar.domain.lanSync.LanSyncMemoryNetworkWaitTest' '-Pkotlin.daemon.jvmargs=-Xmx3g' --no-daemon --max-workers=1 --no-parallel --no-build-cache --console=plain --stacktrace) > "$RUNNER_TEMP/memory-wait/console.log" 2>&1
+          TEST_EXIT=$?
+          export TEST_EXIT
+          set -e
+          tail -n 70 "$RUNNER_TEMP/memory-wait/console.log"
+          python - <<'PY'
+          import hashlib, json, os, pathlib, subprocess, xml.etree.ElementTree as ET
+          root = pathlib.Path(os.environ['RUNNER_TEMP']) / 'memory-wait'
+          files = list(pathlib.Path('app/sharedCore/build/test-results/test').glob('TEST-*.xml'))
+          assert files, 'NO_ACTUAL_JUNIT_RESULTS'
+          cases = [case for file in files for case in ET.parse(file).getroot().iter('testcase')]
+          expected = {'aNetworkWaitingProducerDoesNotBlockSignedIndependentSendAndReceive', 'activeMemoryAndPendingRepositoryJournalRemainHardRefusals'}
+          assert {c.attrib['name'] for c in cases} == expected and len(cases) == 2
+          assert all(c.attrib['classname'] == 'com.example.chatbar.domain.lanSync.LanSyncMemoryNetworkWaitTest' for c in cases)
+          assert all(c.find('skipped') is None and c.find('error') is None for c in cases)
+          first = next(c for c in cases if c.attrib['name'].startswith('aNetworkWaiting'))
+          guard = next(c for c in cases if c.attrib['name'].startswith('activeMemory'))
+          failure = first.find('failure')
+          assert failure is not None and failure.attrib.get('type') == 'java.lang.IllegalArgumentException'
+          assert failure.attrib.get('message') == 'SYNC_BUSY_MEMORY', failure.attrib
+          assert guard.find('failure') is None, 'HARD_GUARD_CONTROL_FAILED'
+          assert 'MEMORY_WAIT_PRODUCER_CONFIRMED' in ''.join(ET.parse(f).getroot().findtext('system-out', '') for f in files)
+          assert int(os.environ['TEST_EXIT']) != 0, 'EXPECTED_COUNTER_NOT_OBSERVED'
+          sha = subprocess.check_output(['git','rev-parse','HEAD'], text=True).strip()
+          assert not subprocess.check_output(['git','status','--porcelain'], text=True).strip()
+          test = pathlib.Path('app/sharedCore/src/test/kotlin/com/example/chatbar/domain/lanSync/LanSyncMemoryNetworkWaitTest.kt')
+          result = dict(source=sha, base='3cf67f21f8bdb436919f21a7ba715298fbd1094d', testSha256=hashlib.sha256(test.read_bytes()).hexdigest(), executed=2, expectedFailure=1, hardGuardPassed=1, errors=0, skipped=0, gradleExit=int(os.environ['TEST_EXIT']), conclusion='Reproduced production blocker; not candidate acceptance', scope='Real shared maintenance owner, repositories and signed native nodes; synthetic network protection and local ciphertext transport; no Android UI or physical network acceptance')
+          (root/'counter.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
+          print(json.dumps(result))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: memory-wait-old-production-counter-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/memory-wait/
+            app/sharedCore/build/test-results/test/TEST-*.xml
+          if-no-files-found: error
