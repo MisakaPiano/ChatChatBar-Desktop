@@ -143,12 +143,20 @@ class JsonFileStorage(
     internal suspend fun <T> withNormalOperation(operation: suspend () -> T): T =
         operationGate.withNormalOperation(operation)
 
+    /** Payload-free test observation, emitted only after this instance fails the actual root tryLock. */
+    internal var onFormatReferenceContention: (() -> Unit)? = null
+
     /** Ordinary cross-entity reference transaction, shared by aliases/instances of the same root.
      * Canonicalization identifies the lock only; strict inventory and file validation are unchanged.
      * Enter before entity locks, never upgrade normal admission to platform maintenance. */
     internal suspend fun <T> withFormatCardReferences(operation: suspend () -> T): T = withNormalOperation {
         val root = withContext(Dispatchers.IO) { appDataRoot.toFile().canonicalFile.toPath() }
-        formatReferenceMutexes.computeIfAbsent(root) { Mutex() }.withLock { operation() }
+        val mutex = formatReferenceMutexes.computeIfAbsent(root) { Mutex() }
+        if (!mutex.tryLock()) {
+            onFormatReferenceContention?.invoke()
+            mutex.lock()
+        }
+        try { operation() } finally { mutex.unlock() }
     }
 
     private fun mutexFor(entityType: String): OperationMutex =

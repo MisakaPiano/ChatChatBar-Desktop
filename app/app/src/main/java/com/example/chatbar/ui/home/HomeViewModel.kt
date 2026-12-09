@@ -26,6 +26,11 @@ data class SessionCopyState(
 class HomeViewModel : ViewModel() {
     private val chatRepository = ChatBarApp.instance.chatRepository
     private val characterRepository = ChatBarApp.instance.characterRepository
+    private val sessionCreation = HomeSessionCreation { id ->
+        ChatBarApp.instance.characterSessionService.createSessionForCharacter(id)
+    }
+    internal val sessionCreationState = sessionCreation.state
+    private var sessionCreationJob: Job? = null
     private val _sessionCopyState = MutableStateFlow(SessionCopyState())
     val sessionCopyState: StateFlow<SessionCopyState> = _sessionCopyState
     private var sessionCopyJob: Job? = null
@@ -109,11 +114,17 @@ class HomeViewModel : ViewModel() {
      * 创建一个新会话，并在完成后通过回调返回会话 ID
      */
     fun createSession(characterCard: CharacterCard, onSessionCreated: (String) -> Unit) {
-        viewModelScope.launch {
+        if (sessionCreationJob?.isActive == true) return
+        sessionCreationJob = viewModelScope.launch {
             if (ChatBarApp.instance.effectiveModelResolver.status().isUsable) {
-                onSessionCreated(ChatBarApp.instance.characterSessionService.createSessionForCharacter(characterCard.id))
+                sessionCreation.create(characterCard.id, onSessionCreated)
             }
         }
+    }
+
+    fun dismissSessionCreation() {
+        sessionCreationJob?.cancel()
+        sessionCreation.dismiss()
     }
 
     fun togglePinSession(session: ChatSession) {

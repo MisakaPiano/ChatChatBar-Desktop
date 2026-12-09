@@ -588,7 +588,8 @@ class LanSyncGroupJoiningTest {
         val repository = com.example.chatbar.data.repository.ChatRepository(storage)
         val session = com.example.chatbar.data.local.entity.ChatSession("held", "card", "Retained old library",
             formatCardId = "lost", createdAt = 1, updatedAt = 1)
-        repository.createSession(session)
+        // Persisted legacy input predates the ordinary new-reference guard.
+        storage.saveEntity("chat_sessions", session.id, session, com.example.chatbar.data.local.entity.ChatSession.serializer())
         val message = repository.addMessage(com.example.chatbar.data.local.entity.ChatMessage.create(session.id,
             com.example.chatbar.data.local.entity.MessageRole.USER, "Retained old message"))
         val before = Files.readAllBytes(f.data.resolve("entities/chat_sessions/held.json"))

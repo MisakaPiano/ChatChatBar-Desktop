@@ -143,7 +143,9 @@ class LanSyncGroupNodeTest {
         val repository = ChatRepository(storage)
         val held = ChatSession("held", "card", "Retained local conversation", formatCardId = "lost", createdAt = 1, updatedAt = 1)
         val independent = held.copy(id = "independent", title = "Independent conversation", formatCardId = null)
-        repository.createSession(held); repository.createSession(independent)
+        // Persisted legacy input predates the ordinary new-reference guard.
+        storage.saveEntity("chat_sessions", held.id, held, ChatSession.serializer())
+        repository.createSession(independent)
         val heldMessage = repository.addMessage(ChatMessage.create(held.id, MessageRole.USER, "Retained original text"))
         val original = retainedFiles(source.data)
         val origin = source.enroll(); val receiver = target.enroll()

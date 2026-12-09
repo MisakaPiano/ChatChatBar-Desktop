@@ -84,15 +84,20 @@ class FormatCardRepository(private val storage: JsonFileStorage,
     class InUseException : IllegalStateException("格式卡仍被会话使用。请先在相关会话设置中更换或取消指定，再删除。")
 
     suspend fun delete(id: String) = storage.withFormatCardReferences {
-        sessionInventory.visitEntitiesStrict("chat_sessions", com.example.chatbar.data.local.entity.ChatSession.serializer()) { _, session ->
-            if (session.formatCardId == id) throw InUseException()
-        }
+        requireUnused(id)
         storage.deleteEntity<FormatCard>(ENTITY_TYPE, id)
         refreshCache()
     }
 
+    private suspend fun requireUnused(id: String) {
+        sessionInventory.visitEntitiesStrict("chat_sessions", com.example.chatbar.data.local.entity.ChatSession.serializer()) { _, session ->
+            if (session.formatCardId == id) throw InUseException()
+        }
+    }
+
     /** Character transfer rollback only: fail if the durable entity still exists after deletion. */
-    internal suspend fun deleteForTransferRollback(id: String) {
+    internal suspend fun deleteForTransferRollback(id: String) = storage.withFormatCardReferences {
+        requireUnused(id)
         storage.deleteEntity<FormatCard>(ENTITY_TYPE, id, requireSuccess = true)
         refreshCache()
     }

@@ -78,6 +78,7 @@ fun HomeScreen(
 ) {
     val sessions by viewModel.sessions.collectAsState()
     val copyState by viewModel.sessionCopyState.collectAsState()
+    val creationState by viewModel.sessionCreationState.collectAsState()
     val characters by viewModel.characters.collectAsState()
     val playerSetting by ChatBarApp.instance.settingsRepository.playerSetting.collectAsState(initial = PlayerSetting())
     val modelErrors by viewModel.modelConfigurationErrors.collectAsState()
@@ -161,14 +162,21 @@ fun HomeScreen(
 
     if (showStartDialog) {
         CbDialog(
-            onDismissRequest = { showStartDialog = false },
+            onDismissRequest = { viewModel.dismissSessionCreation(); showStartDialog = false },
             title = "选择角色",
-            dismiss = { CbButton("取消", { showStartDialog = false }, variant = ButtonVariant.Ghost) }
+            dismiss = { CbButton("取消", { viewModel.dismissSessionCreation(); showStartDialog = false }, variant = ButtonVariant.Ghost) }
         ) {
             if (characters.isEmpty()) {
                 CbText("当前没有角色卡，请先到管理页创建。", color = ChatBarTheme.colors.mutedForeground)
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    creationState.error?.let { error ->
+                        CbText(error, color = ChatBarTheme.colors.destructive)
+                        characters.firstOrNull { it.id == creationState.characterId }?.let {
+                            CbText("上次选择：${it.name}", style = ChatBarTheme.typography.caption)
+                        }
+                    }
+                    if (creationState.busy) CbText("正在创建对话…")
                     if (!modelUsable) {
                         CbText(
                             modelErrors.firstOrNull() ?: "模型配置不可用，无法开始聊天。",
@@ -184,8 +192,8 @@ fun HomeScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
-.clickable(enabled = modelUsable) {
-                                        viewModel.createSession(character) { sessionId ->
+                                .clickable(enabled = modelUsable && !creationState.busy) {
+                                    viewModel.createSession(character) { sessionId ->
                                         showStartDialog = false
                                         onNavigate(ChatRoute(sessionId))
                                     }

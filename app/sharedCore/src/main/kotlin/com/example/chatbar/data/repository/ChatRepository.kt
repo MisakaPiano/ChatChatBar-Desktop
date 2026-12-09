@@ -135,12 +135,15 @@ class ChatRepository internal constructor(
     private suspend fun <T> Mutex.withDataAccess(operation: suspend () -> T): T =
         storage.withNormalOperation { withLock { operation() } }
 
+    private suspend fun <T> withSessionSettingsAccess(operation: suspend () -> T): T =
+        storage.withFormatCardReferences { sessionSettingsMutex.withLock { operation() } }
+
     suspend fun updateSession(session: ChatSession) {
         updateSession(session, restoreNarrativeMode = false)
     }
 
     suspend fun updateSession(session: ChatSession, restoreNarrativeMode: Boolean) {
-        sessionSettingsMutex.withDataAccess {
+        withSessionSettingsAccess {
             val latestMode = requireDurableSession(session.id).narrativeMode
             updateSessionLocked(if (restoreNarrativeMode || latestMode == null) session
                 else session.copy(narrativeMode = latestMode))
@@ -148,7 +151,7 @@ class ChatRepository internal constructor(
     }
 
     suspend fun setNarrativeMode(sessionId: String, mode: ChatNarrativeMode): ChatSession =
-        sessionSettingsMutex.withDataAccess {
+        withSessionSettingsAccess {
             val latest = requireDurableSession(sessionId)
             latest.copy(narrativeMode = mode).also { updateSessionLocked(it) }
         }
@@ -157,7 +160,7 @@ class ChatRepository internal constructor(
         sessionId: String,
         characterCardId: String,
         characterRepository: CharacterRepository
-    ) = sessionSettingsMutex.withDataAccess {
+    ) = withSessionSettingsAccess {
         val latest = requireDurableSession(sessionId)
         check(characterRepository.getById(latest.characterCardId) == null) {
             "本对话已有角色卡，无需重新关联"
@@ -169,7 +172,7 @@ class ChatRepository internal constructor(
     }
 
     suspend fun saveSessionSettingsDraft(baseline: ChatSession, draft: ChatSession): ChatSession =
-        sessionSettingsMutex.withDataAccess {
+        withSessionSettingsAccess {
             val latest = requireDurableSession(baseline.id)
             val merged = mergeSettingsDraft(ChatSession.serializer(), baseline, draft, latest)
             val normalized = if (merged.desktopAutoPauseAbsentPeople) merged else
@@ -178,7 +181,8 @@ class ChatRepository internal constructor(
             normalized
         }
 
-    private suspend fun updateSessionLocked(session: ChatSession) = storage.withFormatCardReferences {
+    /** Caller owns withSessionSettingsAccess, including the root reference transaction. */
+    private suspend fun updateSessionLocked(session: ChatSession) {
         val latest = requireDurableSession(session.id)
         // Preserve old dangling bindings on ordinary edits; never create or restore one from a stale form.
         if (session.formatCardId != latest.formatCardId) requireAvailableFormatCard(session.formatCardId)
@@ -257,7 +261,7 @@ class ChatRepository internal constructor(
     suspend fun deleteSessionRecord(id: String) = messageAppendMutex.withDataAccess { deleteSessionRecordLocked(id) }
 
     private suspend fun deleteSessionRecordLocked(id: String) {
-        sessionSettingsMutex.withDataAccess {
+        withSessionSettingsAccess {
             storage.deleteEntity<ChatSession>(SESSION_TYPE, id)
             deleteSessionDraft(id)
             deleteScrollPosition(id)
@@ -827,7 +831,7 @@ class ChatRepository internal constructor(
             }
             stage = MessageUpdateStage.WRITE_PREVIEW
             if (loadMessageIndex(sessionId).entries.lastOrNull()?.messageId == messageId) {
-                sessionSettingsMutex.withDataAccess {
+                withSessionSettingsAccess {
                     val session = when (val read = readSessionDurable(sessionId)) {
                         is JsonFileStorage.EntityReadResult.Valid -> read.value
                         JsonFileStorage.EntityReadResult.Missing -> error("Session missing after message commit")
