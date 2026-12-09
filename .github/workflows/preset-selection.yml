@@ -14,7 +14,7 @@ jobs:
           - tag: old
             product: 3a310c97cd5f9723a60b5000181938c96b859359
           - tag: fixed
-            product: 672cb7836998fa98c37197581d72ac3932813bdb
+            product: d8a954d0b62c13d0ebf21f797caba3bd08145cea
     continue-on-error: ${{ matrix.tag == 'old' }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
