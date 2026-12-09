@@ -6,7 +6,10 @@ permissions:
   contents: read
 jobs:
   baseline:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 30
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
@@ -21,7 +24,7 @@ jobs:
           git checkout --detach 1848abb7596cc1cfd31010334b8b274da0859d13
           mkdir -p tools/worldbook-preservation
           cp "$RUNNER_TEMP/r07/"* tools/worldbook-preservation/
-          python3 tools/worldbook-preservation/prepare-baseline.py
+          python3 tools/worldbook-preservation/prepare-original-boundaries.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -39,7 +42,7 @@ jobs:
         working-directory: app
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.ordinaryCardSaveWithoutMigrationRetainsRawFields --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.ordinaryWorldBookSaveWithoutMigrationRetainsRawFields --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.domain.card.WorldBookMigrationPersistenceBoundaryTest.corruptColdBookCannotBeOverwrittenByEmbeddedMigration --tests com.example.chatbar.domain.card.WorldBookMigrationPersistenceBoundaryTest.corruptBookAfterRepositoryInitializationStillCannotBeOverwritten --tests com.example.chatbar.domain.card.WorldBookMigrationPersistenceBoundaryTest.temporarilyDeniedColdBookReadCannotAuthorizeReplacement --tests com.example.chatbar.domain.card.WorldBookMigrationPersistenceBoundaryTest.temporarilyDeniedWarmBookReadCannotAuthorizeReplacement --tests com.example.chatbar.domain.card.WorldBookMigrationPersistenceBoundaryTest.corruptReadOnlyBookAndEmbeddedPayloadStayIntact --tests com.example.chatbar.domain.card.WorldBookMigrationPersistenceBoundaryTest.genuinelyMissingBookIsCreatedAndCardLinksAreMigrated --tests com.example.chatbar.domain.card.WorldBookMigrationPersistenceBoundaryTest.explicitSaveCanRecoverKnownIdThenMigrationKeepsRecovery --no-daemon --no-configuration-cache --max-workers=1 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
       - name: Record actual source and raw test outcome
         if: always()
         run: |
@@ -50,7 +53,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: worldbook-main-formal-only-original
+          name: worldbook-original-boundaries-main-original
           path: |
             app/app/build/r07-evidence/
             app/app/build/test-results/testDebugUnitTest/
