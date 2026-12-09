@@ -6,10 +6,7 @@ permissions:
   contents: read
 jobs:
   baseline:
-    runs-on: windows-latest
-    defaults:
-      run:
-        shell: bash
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
@@ -24,7 +21,7 @@ jobs:
           git checkout --detach 1848abb7596cc1cfd31010334b8b274da0859d13
           mkdir -p tools/worldbook-preservation
           cp "$RUNNER_TEMP/r07/"* tools/worldbook-preservation/
-          python3 tools/worldbook-preservation/prepare-original-boundaries.py
+          python3 tools/worldbook-preservation/prepare-baseline.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -33,7 +30,6 @@ jobs:
         with:
           packages: platform-tools
       - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
-        shell: pwsh
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: false
@@ -43,7 +39,7 @@ jobs:
         working-directory: app
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.domain.card.WorldBookMigrationPersistenceBoundaryTest.corruptColdBookCannotBeOverwrittenByEmbeddedMigration --tests com.example.chatbar.domain.card.WorldBookMigrationPersistenceBoundaryTest.corruptBookAfterRepositoryInitializationStillCannotBeOverwritten --tests com.example.chatbar.domain.card.WorldBookMigrationPersistenceBoundaryTest.temporarilyDeniedColdBookReadCannotAuthorizeReplacement --tests com.example.chatbar.domain.card.WorldBookMigrationPersistenceBoundaryTest.temporarilyDeniedWarmBookReadCannotAuthorizeReplacement --tests com.example.chatbar.domain.card.WorldBookMigrationPersistenceBoundaryTest.corruptReadOnlyBookAndEmbeddedPayloadStayIntact --tests com.example.chatbar.domain.card.WorldBookMigrationPersistenceBoundaryTest.genuinelyMissingBookIsCreatedAndCardLinksAreMigrated --tests com.example.chatbar.domain.card.WorldBookMigrationPersistenceBoundaryTest.explicitSaveCanRecoverKnownIdThenMigrationKeepsRecovery --no-daemon --no-configuration-cache --max-workers=1 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.sameContentWithDifferentExplicitWorldSourceStaysSeparate --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.sameContentAndSameWorldSourceReuseExistingBytes --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
       - name: Record actual source and raw test outcome
         if: always()
         run: |
@@ -54,7 +50,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: worldbook-original-boundaries-main-original
+          name: worldbook-source-reuse-main-original
           path: |
             app/app/build/r07-evidence/
             app/app/build/test-results/testDebugUnitTest/
