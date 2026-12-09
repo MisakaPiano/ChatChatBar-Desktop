@@ -17,8 +17,8 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/r07"
           cp tools/chat-search-ownership/* "$RUNNER_TEMP/r07/"
-          git fetch --no-tags --depth=1 origin fab26df6e1fdc1fb673606f5aae0dc9cf895d1dd
-          git checkout --detach fab26df6e1fdc1fb673606f5aae0dc9cf895d1dd
+          git fetch --no-tags --depth=1 origin 238e44558e131da6d9002ba36a6cf465a8cf08e1
+          git checkout --detach 238e44558e131da6d9002ba36a6cf465a8cf08e1
           mkdir -p tools/chat-search-ownership
           cp "$RUNNER_TEMP/r07/"* tools/chat-search-ownership/
           python3 tools/chat-search-ownership/prepare-baseline.py
@@ -35,11 +35,11 @@ jobs:
           cache-read-only: false
       - name: Actual fixed-fab ownership counterexamples and normal controls
         id: tests
-        continue-on-error: true
+        continue-on-error: false
         working-directory: app
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.domain.chat.ChatSearchOwnershipReviewTest --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.domain.chat.ChatSearchOwnershipReviewTest --tests com.example.chatbar.domain.chat.ChatSearchReviewScopeTest --tests com.example.chatbar.domain.chat.ChatBodySearchTest --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
       - name: Record actual source and raw test outcome
         if: always()
         run: |
@@ -50,7 +50,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: search-owner-baseline-original
+          name: search-owner-fixed-original
           path: |
             app/app/build/owner-evidence/
             app/app/build/test-results/testDebugUnitTest/

@@ -58,9 +58,9 @@ class ChatSearchOwnershipReviewTest {
         sessions(); file("chat_m1", raw("m1", "chat")); file("chat_extra_b1", raw("b1", "chat", "{}", ",\"sessionId\":\"chat_extra\""))
         val before = bytes(); assertEquals("m1", search.search("needle", "chat").hits.single().messageId); assertEquals(before, bytes())
     }
-    @Test fun gzipCurrentAndForeignRecordsUseTheSameOwnershipRules() = runTest {
+    @Test fun unsupportedGzipMessageIsAnExplicitReadError() = runTest {
         sessions(); file("chat_m1", raw("m1", "chat"), gzip = true); file("chat_extra_b1", raw("b1", "chat_extra", "{}"), gzip = true)
-        val before = bytes(); assertEquals("m1", search.search("needle", "chat").hits.single().messageId); assertEquals(before, bytes())
+        expectUnreadable("chat")
     }
     @Test fun globalSearchStillReportsMalformedBodyWithKnownForeignOwner() = runTest {
         sessions(); file("chat_extra_b1", raw("b1", "chat_extra", "{}")); expectUnreadable(null)
