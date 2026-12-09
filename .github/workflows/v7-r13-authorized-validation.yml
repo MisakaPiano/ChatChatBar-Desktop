@@ -1,0 +1,86 @@
+name: V7 authorized fixed R13 validation
+on:
+  push:
+    branches: [codex/v7-validation-20261210]
+    paths:
+      - .github/workflows/v7-r13-authorized-validation.yml
+      - tools/lan-sync/R13_FORMAT_BATCH_ff8b13ea.*
+      - tools/lan-sync/r13-space-proof.py
+permissions:
+  contents: read
+jobs:
+  format-fixed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: control
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ff8b13eaf8abf6a50a3004496176aa0e3eb4e0bc
+          path: product
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-36 build-tools;36.0.0
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verify fixed shared 10, home 3 and actual lock controls
+        working-directory: product
+        run: bash "$GITHUB_WORKSPACE/control/tools/lan-sync/R13_FORMAT_BATCH_ff8b13ea.sh"
+      - name: Signed legacy-library and rollback regressions
+        working-directory: product/app
+        run: |
+          bash ./gradlew :sharedCore:cleanTest :sharedCore:test \
+            --tests 'com.example.chatbar.domain.lanSync.LanSyncGroupNodeTest.aDanglingLocalFormatPreservesItsUnitWhileOtherSignedConversationsSendAndReceive' \
+            --tests 'com.example.chatbar.domain.lanSync.LanSyncGroupJoiningTest.signedApprovalEnrollsAnExistingLibraryWithADanglingFormatWithoutPublishingIt' \
+            --tests 'com.example.chatbar.data.repository.CharacterTransferStrictDeleteTest' \
+            --tests 'com.example.chatbar.domain.lanSync.LanSyncFormatDefaultsTest' \
+            -PlanSyncPreviewSeries=next -PlanSyncPreviewCode=87 '-Pkotlin.daemon.jvmargs=-Xmx4g' \
+            --no-daemon --max-workers=1 --no-parallel --console=plain --stacktrace
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r13-ff8-fixed-originals
+          path: |
+            ${{ runner.temp }}/r13-ff8b13ea.*/
+            product/app/sharedCore/build/test-results/test/TEST-*.xml
+            product/app/app/build/test-results/testLanPreviewUnitTest/TEST-*.xml
+          if-no-files-found: warn
+  space-fixed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: control
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 3cf67f21f8bdb436919f21a7ba715298fbd1094d
+          path: product
+          persist-credentials: false
+      - name: Fetch only the fixed baseline commit for the paired control
+        run: git -C product fetch --no-tags --depth=1 origin ff8b13eaf8abf6a50a3004496176aa0e3eb4e0bc
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-36 build-tools;36.0.0
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compare identical space tests against candidate and original product
+        working-directory: product
+        run: python3 "$GITHUB_WORKSPACE/control/tools/lan-sync/r13-space-proof.py"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r13-space-fixed-originals
+          path: ${{ runner.temp }}/r13-space.*/
+          if-no-files-found: warn

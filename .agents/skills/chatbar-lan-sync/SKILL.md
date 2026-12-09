@@ -5,6 +5,8 @@ description: Maintain app-owned Android/Desktop device groups, LAN/cloud/file ci
 
 # LAN Sync
 
+- `v7-r13-authorized-validation.yml` is a dedicated fixed-source cloud entry: ff8 shared10/home3 plus actual missing-lock/restored-lock controls, then signed old-library/rollback checks; 3cf space diagnostics use one identical test blob against candidate and ff8 product. All phases retain raw XML, source identity and explicit expected-negative results; no emulator, packaging or installation.
+
 - `.github/workflows/cloud-metadata-enrollment.yml` selects exact founder, single-conversation checkpoint/cold-reopen, metadata write, authorized WAL recovery, retained founder invitation and same-group automatic reception cases. Its descriptor tests retain compact conversation unit and source checkpoint records and check authenticated receiver refusals. It retains original XML before compiling both platform entries. After both succeed, a 256 MiB worker runs the same conversation case in its explicit text-scale mode with at least 24 MiB of synthetic message text. Preserve the separate XML and measurements for that run, alongside the separate GB-attachment, native packaged-app and physical-device evidence.
 
 - `LanSyncRecordPreflight` charges each record locator and retained type and identity strings to the index, discards the bounded fixed wrapper tokens between records, and checks each body against its own working budget. The typed reader checks complete wire types and scope after the strict UTF-8 and byte/hash preflight.

@@ -1,0 +1,113 @@
+{
+  "schema": 1,
+  "source_sha": "ff8b13eaf8abf6a50a3004496176aa0e3eb4e0bc",
+  "created_jst": "2026-12-10",
+  "repository": "MisakaPiano/ChatChatBar-Desktop",
+  "remote_check": {
+    "exact_remote_branch": "not advertised",
+    "push_workflow_runs": 0,
+    "file_api": "404 No commit found for the ref ff8b13eaf8abf6a50a3004496176aa0e3eb4e0bc",
+    "saved_cloud_configurations": "No CCB repository binding listed. Saved configurations are not running-checkout/source inventories."
+  },
+  "requirements": [
+    "existing approved Linux GitHub Actions entry",
+    "exact candidate source available by authorized route",
+    "JDK 17",
+    "Android SDK 36",
+    "Python 3",
+    "no emulator or packaging"
+  ],
+  "source_bindings": [
+    {
+      "path": ".agents/skills/chatbar-feature-map/SKILL.md",
+      "git_blob": "6a85819ed93a06e1b8a083dcd47693e381f10cfa"
+    },
+    {
+      "path": ".agents/skills/chatbar-lan-sync/SKILL.md",
+      "git_blob": "4aa5643030d671da24dd3ee4efbb5f65f7b07d88"
+    },
+    {
+      "path": "app/app/src/main/java/com/example/chatbar/ui/home/HomeScreen.kt",
+      "git_blob": "290c182df31523f8e5f0d5a7c1e747e097ad3d5d"
+    },
+    {
+      "path": "app/app/src/main/java/com/example/chatbar/ui/home/HomeSessionCreation.kt",
+      "git_blob": "d9b83293d173615c1a44b4a25523a693fabe4bb7"
+    },
+    {
+      "path": "app/app/src/main/java/com/example/chatbar/ui/home/HomeViewModel.kt",
+      "git_blob": "6774885f0aae64782a9054089301b5f114c20a08"
+    },
+    {
+      "path": "app/app/src/test/java/com/example/chatbar/ui/home/HomeSessionCreationTest.kt",
+      "git_blob": "5626338c6debbde01df2299a52f7cb53c943931e"
+    },
+    {
+      "path": "app/sharedCore/src/main/kotlin/com/example/chatbar/data/local/JsonFileStorage.kt",
+      "git_blob": "d8a5fb0da208aec1a52d01867c4b2b6f89d1ea5c"
+    },
+    {
+      "path": "app/sharedCore/src/main/kotlin/com/example/chatbar/data/repository/ChatRepository.kt",
+      "git_blob": "49fdbcb024a8231e1038f4c68404ec8806778e1d"
+    },
+    {
+      "path": "app/sharedCore/src/main/kotlin/com/example/chatbar/data/repository/FormatCardRepository.kt",
+      "git_blob": "69a0ef5d49f737b0dc55c207f5861255cba14d7e"
+    },
+    {
+      "path": "app/sharedCore/src/test/kotlin/com/example/chatbar/data/repository/FormatCardReferenceTransactionTest.kt",
+      "git_blob": "c5ac5ca0b0a4b0ca2eefbe0422c9896545fc08a5"
+    },
+    {
+      "path": "app/sharedCore/src/test/kotlin/com/example/chatbar/domain/lanSync/LanSyncGroupJoiningTest.kt",
+      "git_blob": "8fd94ccd76d6f698a92c81ae643555a303a517a6"
+    },
+    {
+      "path": "app/sharedCore/src/test/kotlin/com/example/chatbar/domain/lanSync/LanSyncGroupNodeTest.kt",
+      "git_blob": "03934a914661f8547211601da22e3f47f65c2049"
+    }
+  ],
+  "phases": {
+    "shared_positive": {
+      "outcome": "pass",
+      "expected_cases": [
+        "com.example.chatbar.data.repository.FormatCardReferenceTransactionTest#deletedSelectionRejectsLateSettingsDirectUpdateAndNewSessionWithoutWriting",
+        "com.example.chatbar.data.repository.FormatCardReferenceTransactionTest#savedReferencePreventsLaterDeletionAcrossStorageInstances",
+        "com.example.chatbar.data.repository.FormatCardReferenceTransactionTest#aSettingsSaveArrivingAfterTheDeleteScanCannotReintroduceTheDeletedId",
+        "com.example.chatbar.data.repository.FormatCardReferenceTransactionTest#deletionWaitsForAValidatedReferenceCommitThenRefusesTheInUseCard",
+        "com.example.chatbar.data.repository.FormatCardReferenceTransactionTest#anExistingDanglingBindingIsPreservedUntilAnExplicitValidChange",
+        "com.example.chatbar.data.repository.FormatCardReferenceTransactionTest#corruptSelectedCardDoesNotOverwriteTheSession",
+        "com.example.chatbar.data.repository.FormatCardReferenceTransactionTest#wrongInternalIdentityAndRealReadFailureCannotBecomeNewReferences",
+        "com.example.chatbar.data.repository.FormatCardReferenceTransactionTest#transferRollbackRetainsACardAlreadySelectedByAnOrdinarySession",
+        "com.example.chatbar.data.repository.FormatCardReferenceTransactionTest#crossInstanceUnrelatedDraftReadsLatestOnlyAfterEnteringTheRootTransaction",
+        "com.example.chatbar.data.repository.FormatCardReferenceTransactionTest#cancellingARootWaiterLetsMaintenanceDrainWithoutAQueuedWrite"
+      ]
+    },
+    "home_positive": {
+      "outcome": "pass",
+      "expected_cases": [
+        "com.example.chatbar.ui.home.HomeSessionCreationTest#deletionAfterTheServiceDefaultLookupKeepsHomeSelectionAndAllowsExplicitRetry",
+        "com.example.chatbar.ui.home.HomeSessionCreationTest#cancellationIsRethrownWithoutAFailureNoticeOrSuccessCallback",
+        "com.example.chatbar.ui.home.HomeSessionCreationTest#dismissingTheSelectionIgnoresAnAlreadyCommittedLateReturn"
+      ]
+    },
+    "no_lock_control": {
+      "outcome": "fail_guard",
+      "expected_cases": [
+        "com.example.chatbar.data.repository.FormatCardReferenceTransactionTest#aSettingsSaveArrivingAfterTheDeleteScanCannotReintroduceTheDeletedId",
+        "com.example.chatbar.data.repository.FormatCardReferenceTransactionTest#deletionWaitsForAValidatedReferenceCommitThenRefusesTheInUseCard"
+      ],
+      "reason": "Actual contention signal must not be satisfiable after root lock removal. Expect both fixture timeouts; this is not a measured corrupt-data result."
+    },
+    "restored_lock_control": {
+      "outcome": "pass",
+      "expected_cases": [
+        "com.example.chatbar.data.repository.FormatCardReferenceTransactionTest#aSettingsSaveArrivingAfterTheDeleteScanCannotReintroduceTheDeletedId",
+        "com.example.chatbar.data.repository.FormatCardReferenceTransactionTest#deletionWaitsForAValidatedReferenceCommitThenRefusesTheInUseCard"
+      ]
+    }
+  },
+  "historical_status": "BLOCKED_SOURCE_NOT_ON_APPROVED_REMOTE",
+  "status": "AUTHORIZED_CLOUD_BATCH_NOT_RUN",
+  "authorization": "User explicitly approved dedicated verification branches on 2026-12-10; no main merge or package publication."
+}
