@@ -6,6 +6,10 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.runtime.*
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -66,7 +70,7 @@ class ChatSearchEntryHostUiTest {
     private fun digest(file: File) = MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
 
     @Before fun prepare() {
-        note("stage=synthetic-application-setup; sdk=28; graphics=native; not-emulator")
+        note("stage=synthetic-application-setup; sdk=${android.os.Build.VERSION.SDK_INT}; graphics=native; not-emulator")
         val base = ApplicationProvider.getApplicationContext<Application>()
         app = ChatBarApp()
         ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java).apply { isAccessible = true }.invoke(app, base)
@@ -176,6 +180,148 @@ class ChatSearchEntryHostUiTest {
     }
     private fun messageBytes() = File(files, "entities/chat_messages").listFiles()!!.filter { it.extension == "json" }
         .associate { it.name to digest(it) }
+
+    private var observedImeBottom = 0
+    private var observedComposeView: android.view.View? = null
+    private var observedFrameClock: MonotonicFrameClock? = null
+    private fun showChatWithImeObservation(): ChatViewModel {
+        val vm = newChat()
+        rule.setContent {
+            ChatBarTheme {
+                val scope = rememberCoroutineScope()
+                val bottom = WindowInsets.ime.getBottom(LocalDensity.current)
+                val view = LocalView.current
+                SideEffect {
+                    observedImeBottom = bottom
+                    observedComposeView = view
+                    observedFrameClock = scope.coroutineContext[MonotonicFrameClock]
+                }
+                ChatScreen("s", onBack = {}, viewModel = vm)
+            }
+        }
+        awaitVm { vm.initialMessageLoadCompleted.value && vm.messages.value.isNotEmpty() }
+        rule.waitForIdle()
+        return vm
+    }
+    private fun dispatchIme(bottom: Int) {
+        val insets = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, bottom))
+            .setVisible(WindowInsetsCompat.Type.ime(), bottom > 0).build()
+        rule.runOnUiThread { ViewCompat.dispatchApplyWindowInsets(requireNotNull(observedComposeView), insets) }
+    }
+    private fun continuationTrace(start: Any): List<StackTraceElement> {
+        val result = mutableListOf<StackTraceElement>()
+        val seen = java.util.IdentityHashMap<Any, Boolean>()
+        var frame: Any? = start
+        repeat(25) {
+            val value = frame ?: return result
+            if (seen.put(value, true) != null) return result
+            runCatching { value.javaClass.getMethod("getStackTraceElement").apply { isAccessible = true }.invoke(value) as? StackTraceElement }
+                .getOrNull()?.let(result::add)
+            frame = runCatching { value.javaClass.getMethod("getCallerFrame").apply { isAccessible = true }.invoke(value) }.getOrNull()
+        }
+        return result
+    }
+    private fun broadcastClock(): Any {
+        var clock: Any = requireNotNull(observedFrameClock) { "composition frame clock was not observed" }
+        repeat(4) {
+            if (clock.javaClass.name == "androidx.compose.runtime.BroadcastFrameClock") return clock
+            val nested = clock.javaClass.declaredFields.firstOrNull { MonotonicFrameClock::class.java.isAssignableFrom(it.type) }
+                ?: error("unexpected observed frame clock ${clock.javaClass.name}; fields=${clock.javaClass.declaredFields.map { it.name }}")
+            nested.isAccessible = true
+            clock = requireNotNull(nested.get(clock))
+        }
+        error("composition frame-clock wrapper depth exceeded")
+    }
+    private data class ImeFrameGate(val awaiter: Any, val continuation: CancellableContinuation<*>, val trace: List<StackTraceElement>)
+    private fun imeFrameWait(removeUntilReleased: Boolean = false): ImeFrameGate? = rule.runOnUiThread {
+        val clock = broadcastClock()
+        val lock = requireNotNull(field(clock, "lock"))
+        synchronized(lock) {
+            @Suppress("UNCHECKED_CAST")
+            val awaiters = requireNotNull(field(clock, "awaiters")) as MutableList<Any>
+            for (awaiter in awaiters.toList()) {
+                val continuation = requireNotNull(field(awaiter, "continuation")) as CancellableContinuation<*>
+                val trace = continuationTrace(continuation)
+                // Fixed e11 production line1112 is the IME effect's withFrameNanos.
+                if (trace.any { it.fileName == "ChatScreen.kt" && it.lineNumber == 1112 }) {
+                    if (removeUntilReleased) check(awaiters.remove(awaiter))
+                    return@synchronized ImeFrameGate(awaiter, continuation, trace)
+                }
+            }
+            null
+        }
+    }
+    private fun awaitImeFrame(): ImeFrameGate {
+        repeat(10) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            imeFrameWait()?.takeIf { observedImeBottom > 0 }?.let { return it }
+            rule.mainClock.advanceTimeByFrame()
+        }
+        error("IME Screen frame wait not observed; bottom=$observedImeBottom; clock=${observedFrameClock?.javaClass?.name}")
+    }
+    private fun releaseImeFrame(gate: ImeFrameGate) {
+        rule.runOnUiThread {
+            gate.awaiter.javaClass.getDeclaredMethod("resume", java.lang.Long.TYPE).apply { isAccessible = true }
+                .invoke(gate.awaiter, rule.mainClock.currentTime * 1_000_000L)
+        }
+    }
+
+    @Test @Config(sdk = [34])
+    fun imeFrameAlreadyWaitingCannotStealSearchAndNormalFollowingStillWorks() {
+        val vm = showChatWithImeObservation()
+        val state = actualListState()
+        val bytes = messageBytes()
+        var held: ImeFrameGate? = null
+        try {
+            rule.onNodeWithContentDescription("跳到底部").performClick()
+            waitText("Ordinary line 329")
+            rule.waitForIdle()
+            assertTrue(state.layoutInfo.visibleItemsInfo.any { it.key == "m329" })
+            assertFalse(state.canScrollForward)
+            assertEquals(0, observedImeBottom)
+            rule.mainClock.autoAdvance = false
+            dispatchIme(240)
+            val normal = awaitImeFrame()
+            assertTrue(observedImeBottom > 0)
+            note("stage=normal-IME-frame-wait; bottom=$observedImeBottom; trace=${normal.trace}")
+            rule.mainClock.advanceTimeByFrame()
+            rule.mainClock.autoAdvance = true
+            rule.waitForIdle()
+            assertTrue(normal.continuation.isCompleted)
+            assertFalse(state.canScrollForward)
+            assertTrue(state.layoutInfo.visibleItemsInfo.any { it.key == "m329" })
+            note("stage=normal-IME-follow-completed; bottom-key=m329; canScrollForward=false")
+            dispatchIme(0); rule.waitForIdle(); assertEquals(0, observedImeBottom)
+            searchHere("Ancient needle")
+            rule.mainClock.autoAdvance = false
+            dispatchIme(280)
+            awaitImeFrame()
+            held = requireNotNull(imeFrameWait(removeUntilReleased = true))
+            assertTrue(observedImeBottom > 0)
+            note("stage=actual-IME-frame-held-before-search; bottom=$observedImeBottom; trace=${held!!.trace}")
+            select(ancient)
+            rule.mainClock.autoAdvance = true
+            waitText(ancient)
+            rule.onNodeWithText(ancient, substring = true).assertIsDisplayed()
+            assertTrue(vm.messages.value.any { it.id == "m0" })
+            assertTrue(state.layoutInfo.visibleItemsInfo.any { it.key == "m0" })
+            assertTrue("old actual IME frame continuation must be cancelled by search", held!!.continuation.isCancelled)
+            note("stage=search-target-visible-before-old-IME-frame-release; target=m0; heldContinuationCancelled=true")
+            releaseImeFrame(held!!); held = null
+            rule.mainClock.advanceTimeByFrame(); rule.waitForIdle()
+            assertTrue(state.layoutInfo.visibleItemsInfo.any { it.key == "m0" })
+            dispatchIme(0); rule.waitForIdle()
+            assertTrue(state.layoutInfo.visibleItemsInfo.any { it.key == "m0" })
+            confirmDraft(); assertEquals(bytes, messageBytes())
+            note("PASS actual positive Screen IME at line1112 held before selection, search cancels old continuation, late frame cannot steal m0; normal following control and all message bytes/drafts preserved")
+        } finally {
+            rule.mainClock.autoAdvance = true
+            held?.let { runCatching { releaseImeFrame(it) } }
+            runCatching { dispatchIme(0) }
+            note("IME-final bottom=$observedImeBottom; key=${state.layoutInfo.visibleItemsInfo.firstOrNull()?.key}; pageLoading=${vm.messagePageLoading.value}")
+            hierarchy("ime-final")
+        }
+    }
 
     @Test fun inFlightStreamCancellationRestoresExactViewportCaptureAndAutomaticPaging() {
         val vm = showChat()

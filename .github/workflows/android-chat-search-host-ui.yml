@@ -37,7 +37,7 @@ jobs:
         working-directory: app
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.validation.ChatSearchEntryHostUiTest.inFlightStreamCancellationRestoresExactViewportCaptureAndAutomaticPaging --no-daemon --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.validation.ChatSearchEntryHostUiTest.imeFrameAlreadyWaitingCannotStealSearchAndNormalFollowingStillWorks --no-daemon --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
       - name: Capture actual product source and test-only changes
         if: always()
         run: |
