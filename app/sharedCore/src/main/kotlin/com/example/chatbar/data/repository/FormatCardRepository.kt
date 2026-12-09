@@ -83,7 +83,7 @@ class FormatCardRepository(private val storage: JsonFileStorage,
 
     class InUseException : IllegalStateException("格式卡仍被会话使用。请先在相关会话设置中更换或取消指定，再删除。")
 
-    suspend fun delete(id: String) = storage.withNormalOperation {
+    suspend fun delete(id: String) = storage.withFormatCardReferences {
         sessionInventory.visitEntitiesStrict("chat_sessions", com.example.chatbar.data.local.entity.ChatSession.serializer()) { _, session ->
             if (session.formatCardId == id) throw InUseException()
         }

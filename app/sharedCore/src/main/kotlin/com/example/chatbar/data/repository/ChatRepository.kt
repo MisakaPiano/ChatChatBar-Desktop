@@ -123,10 +123,11 @@ class ChatRepository internal constructor(
         return storage.loadEntity(SESSION_TYPE, id, ChatSession.serializer())
     }
 
-    suspend fun createSession(session: ChatSession): ChatSession {
+    suspend fun createSession(session: ChatSession): ChatSession = storage.withFormatCardReferences {
+        requireAvailableFormatCard(session.formatCardId)
         storage.saveEntity(SESSION_TYPE, session.id, session, ChatSession.serializer())
         refreshSessionCache()
-        return session
+        session
     }
 
     private val sessionSettingsMutex = Mutex()
@@ -177,10 +178,26 @@ class ChatRepository internal constructor(
             normalized
         }
 
-    private suspend fun updateSessionLocked(session: ChatSession) {
+    private suspend fun updateSessionLocked(session: ChatSession) = storage.withFormatCardReferences {
+        val latest = requireDurableSession(session.id)
+        // Preserve old dangling bindings on ordinary edits; never create or restore one from a stale form.
+        if (session.formatCardId != latest.formatCardId) requireAvailableFormatCard(session.formatCardId)
         val updated = session.copy(updatedAt = System.currentTimeMillis())
         storage.saveEntity(SESSION_TYPE, updated.id, updated, ChatSession.serializer())
         refreshSessionCache()
+    }
+
+    class FormatCardUnavailableException(cause: Throwable? = null) : IllegalStateException(
+        "所选格式卡已不存在或暂时无法读取。设置未保存，请保留当前输入并重新选择格式卡。", cause)
+
+    private suspend fun requireAvailableFormatCard(id: String?) {
+        if (id == null) return
+        when (val read = storage.readEntityStrict("format_cards", id, com.example.chatbar.data.local.entity.FormatCard.serializer())) {
+            is JsonFileStorage.EntityReadResult.Valid -> if (read.value.id != id) throw FormatCardUnavailableException()
+            JsonFileStorage.EntityReadResult.Missing -> throw FormatCardUnavailableException()
+            is JsonFileStorage.EntityReadResult.Corrupt -> throw FormatCardUnavailableException(read.cause)
+            is JsonFileStorage.EntityReadResult.ReadError -> throw FormatCardUnavailableException(read.cause)
+        }
     }
 
     suspend fun getSessionDraft(id: String): String = getComposerDraft(id).content

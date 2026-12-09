@@ -52,6 +52,7 @@ class JsonFileStorage(
 
     companion object {
         private const val ENTITIES_DIR = "entities"
+        private val formatReferenceMutexes = ConcurrentHashMap<Path, Mutex>()
         private val COMPACT_STUDIO_TYPES = setOf("novelai_generation_history", "novelai_studio_draft",
             "novelai_studio_history_undo", "novelai_studio_guidance_checkpoint")
     }
@@ -141,6 +142,14 @@ class JsonFileStorage(
 
     internal suspend fun <T> withNormalOperation(operation: suspend () -> T): T =
         operationGate.withNormalOperation(operation)
+
+    /** Ordinary cross-entity reference transaction, shared by aliases/instances of the same root.
+     * Canonicalization identifies the lock only; strict inventory and file validation are unchanged.
+     * Enter before entity locks, never upgrade normal admission to platform maintenance. */
+    internal suspend fun <T> withFormatCardReferences(operation: suspend () -> T): T = withNormalOperation {
+        val root = withContext(Dispatchers.IO) { appDataRoot.toFile().canonicalFile.toPath() }
+        formatReferenceMutexes.computeIfAbsent(root) { Mutex() }.withLock { operation() }
+    }
 
     private fun mutexFor(entityType: String): OperationMutex =
         entityMutexes.computeIfAbsent(entityType) { OperationMutex() }
