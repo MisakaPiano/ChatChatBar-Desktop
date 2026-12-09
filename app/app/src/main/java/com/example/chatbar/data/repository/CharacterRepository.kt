@@ -58,6 +58,8 @@ class CharacterRepository(private val storage: JsonFileStorage) {
         save(updated)
     }
 
+    internal suspend fun refreshAfterRepresentationWrite() { refreshCache() }
+
     suspend fun delete(id: String) {
         storage.deleteEntity<CharacterCard>(ENTITY_TYPE, id, requireSuccess = true)
         _characters.value = _characters.value.filterNot { it.id == id }

@@ -49,6 +49,8 @@ class WorldBookRepository(private val storage: JsonFileStorage) {
         refreshCache()
     }
 
+    internal suspend fun refreshAfterRepresentationWrite() { refreshCache() }
+
     suspend fun delete(id: String) {
         storage.deleteEntity<WorldBook>(ENTITY_TYPE, id)
         refreshCache()

@@ -331,7 +331,9 @@ class JsonFileStorage(private val context: Context) {
     @OptIn(ExperimentalSerializationApi::class)
     private fun <T : Any> writeJsonFile(
         file: File, entity: T, serializer: KSerializer<T>, representationFrom: T? = null,
-        representationFile: File = file, checkActive: () -> Unit = {}
+        representationFile: File = file, checkActive: () -> Unit = {},
+        remappedItemIds: Map<String, List<Pair<String, String>>> = emptyMap(),
+        preserveAllUnowned: Boolean = false
     ) {
         // Android's backup rules exclude the settings file and its interrupted writes.
         val stagingDir = if (file.name == "app_settings.json" && file.parentFile?.name == ENTITIES_DIR) {
@@ -341,11 +343,17 @@ class JsonFileStorage(private val context: Context) {
         try {
             tempFile.outputStream().buffered().use { output ->
                 if (representationFrom == null) json.encodeToStream(serializer, entity, output)
-                else PreservedEntityJson.rewrite(representationFile, output, representationFrom, entity, serializer, json, checkActive)
+                else PreservedEntityJson.rewriteWithRemappedItemIds(representationFile, output, representationFrom,
+                    entity, serializer, json, remappedItemIds, materializeAbsentFields = true, checkActive = checkActive)
             }
             if (representationFrom != null) {
                 val staged = tempFile.inputStream().buffered().use { json.decodeFromStream(serializer, it) }
                 if (staged != entity) throw IOException("扩展字段保全后的已建模数据不一致，原记录未修改")
+                if (preserveAllUnowned &&
+                    PreservedEntityJson.unownedFingerprint(representationFile, serializer.descriptor, json, checkActive) !=
+                    PreservedEntityJson.unownedFingerprint(tempFile, serializer.descriptor, json, checkActive)) {
+                    throw IOException("迁移暂存结果未完整保留原扩展字段，原记录未修改")
+                }
             }
             checkActive()
             SaveSlotRestoreJournal.captureEntityChange(file)
@@ -395,6 +403,107 @@ class JsonFileStorage(private val context: Context) {
             flow.value = flow.value + (id to entity)
         }
     }
+
+    /** Hold the participating type locks in the same stable order used by
+     * maintenance. Scope methods never reenter repository/storage locks. */
+    internal suspend fun <T> withEntityRepresentations(
+        types: Set<String>, action: suspend LockedEntityRepresentations.() -> T
+    ): T = com.example.chatbar.domain.backup.LocalDataMaintenance.access {
+        val ordered = types.sorted()
+        suspend fun locked(index: Int): T = if (index < ordered.size) {
+            mutexFor(ordered[index]).withLock { locked(index + 1) }
+        } else withContext(Dispatchers.IO) {
+            val caller = currentCoroutineContext()
+            val scope = LockedEntityRepresentations(types) { caller.ensureActive() }
+            try { scope.action() } finally { scope.finish() }
+        }
+        locked(0)
+    }
+
+    @OptIn(ExperimentalSerializationApi::class)
+    internal inner class LockedEntityRepresentations internal constructor(
+        private val allowed: Set<String>, private val checkActive: () -> Unit
+    ) {
+        private var open = true
+        private val changed = linkedMapOf<String, MutableSet<String>>()
+        private val temporary = mutableListOf<File>()
+
+        private fun checked(type: String) {
+            check(open && type in allowed)
+            checkActive()
+        }
+
+        fun file(type: String, id: String): File {
+            checked(type)
+            return entityFile(type, id)
+        }
+
+        fun <T : Any> read(type: String, id: String, serializer: KSerializer<T>): T? {
+            val file = file(type, id)
+            return try { decodeStoredJson(file, serializer) }
+            catch (_: NoSuchFileException) { null }
+            catch (error: Exception) {
+                if (error is CancellationException) throw error
+                throw IOException("无法读取原记录，迁移未覆盖原件", error)
+            }
+        }
+
+        fun <T : Any> captureField(
+            type: String, id: String, field: String, serializer: KSerializer<T>
+        ): File {
+            val original = file(type, id)
+            val dir = File(context.filesDir, ".entity-representation-staging")
+            if (!dir.isDirectory && !dir.mkdirs()) throw IOException("无法创建迁移暂存目录")
+            val copy = File.createTempFile("inline-", ".tmp", dir)
+            temporary += copy
+            copy.outputStream().buffered().use {
+                PreservedEntityJson.copyField(original, field, serializer.descriptor, it, json, checkActive)
+            }
+            return copy
+        }
+
+        fun <T : Any> fingerprint(file: File, serializer: KSerializer<T>): String {
+            check(open); checkActive()
+            return PreservedEntityJson.unownedFingerprint(file, serializer.descriptor, json, checkActive)
+        }
+
+        fun <T : Any> publish(
+            type: String, id: String, planned: T, serializer: KSerializer<T>,
+            source: File, current: T,
+            remappedItemIds: Map<String, List<Pair<String, String>>> = emptyMap(),
+            requireMissing: Boolean = false, preserveAllUnowned: Boolean = false
+        ) {
+            val destination = file(type, id)
+            if (requireMissing) {
+                try {
+                    Files.readAttributes(destination.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+                    throw IOException("目标已存在，未覆盖原记录")
+                } catch (_: NoSuchFileException) { }
+            }
+            // Callers read the source under these same locks. Do not decode it
+            // again to compare DTOs: absent time defaults can legitimately be
+            // evaluated at a different instant. Staged output is fully decoded
+            // and checked against planned before any publication instead.
+            changed.getOrPut(type) {
+                entityWriteRevisions[type] = entityWriteRevision(type) + 1
+                linkedSetOf()
+            } += id
+            writeJsonFile(destination, planned, serializer, representationFrom = current,
+                representationFile = source, checkActive = checkActive,
+                remappedItemIds = remappedItemIds, preserveAllUnowned = preserveAllUnowned)
+            val flow = getCacheFlow<T>(type)
+            flow.value = flow.value + (id to planned)
+        }
+
+        internal fun finish() {
+            open = false
+            temporary.forEach { it.delete() }
+            changed.forEach { (type, ids) ->
+                entityWriteSignals[type]?.update { it.copy(revision = it.revision + 1, changedIds = ids.toSet()) }
+            }
+        }
+    }
+
 
     /** Ordinary edit of this identity. Explicit replacement keeps saveEntity semantics. */
     @OptIn(ExperimentalSerializationApi::class)
