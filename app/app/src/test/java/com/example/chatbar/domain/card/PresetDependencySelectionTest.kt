@@ -1,6 +1,8 @@
 package com.example.chatbar.domain.card
 
 import android.app.Application
+import android.content.Context
+import android.content.ContextWrapper
 import com.example.chatbar.ChatBarApp
 import com.example.chatbar.data.local.JsonFileStorage
 import com.example.chatbar.data.local.entity.*
@@ -15,7 +17,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.Assert.*
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -41,7 +43,9 @@ class PresetDependencySelectionTest {
 
     @Before fun setup() {
         // Attach the real Application class without running app startup/network.
-        app = Robolectric.buildApplication(ChatBarApp::class.java).get()
+        app = ChatBarApp()
+        ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java)
+            .apply { isAccessible = true }.invoke(app, RuntimeEnvironment.getApplication<Application>())
         val field = ChatBarApp::class.java.getDeclaredField("instance").apply { isAccessible = true }
         previousApp = field.get(null); field.set(null, app)
         storage = JsonFileStorage(app)
