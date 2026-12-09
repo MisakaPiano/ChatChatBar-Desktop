@@ -1,0 +1,83 @@
+name: Android speaker migration isolation
+on:
+  push:
+    branches: [validation/android-speaker-isolation-20261210]
+permissions:
+  contents: read
+jobs:
+  scoped:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        version: [old, fixed]
+    env:
+      CHATBAR_SUPABASE_URL: https://synthetic.invalid
+      CHATBAR_SUPABASE_ANON_KEY: synthetic-not-a-real-key
+    steps:
+      - uses: actions/checkout@v4
+      - name: Freeze harness and checkout tested product
+        env:
+          VERSION: ${{ matrix.version }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/speaker-harness"
+          cp validation-harness/* "$RUNNER_TEMP/speaker-harness/"
+          SOURCE=$(python3 -c 'import json,os; x=json.load(open("validation-harness/validation-input.json")); print(x["old" if os.environ["VERSION"]=="old" else "candidate"])')
+          git fetch --no-tags --depth=1 origin "$SOURCE"
+          git checkout --detach "$SOURCE"
+          mkdir -p validation-harness
+          cp "$RUNNER_TEMP/speaker-harness/"* validation-harness/
+          cp validation-harness/validation-input.json validation-input.json
+          python3 validation-harness/prepare-validation.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+      - name: Run frozen scoped tests
+        env:
+          VERSION: ${{ matrix.version }}
+        run: |
+          cd app
+          chmod +x gradlew
+          set +e
+          if [ "$VERSION" = old ]; then
+            ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.domain.card.SpeakerMigrationIsolationTest --no-daemon --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+          else
+            ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.domain.card.SpeakerMigrationIsolationTest --tests com.example.chatbar.domain.card.SpeakerMigrationRawBoundaryTest --tests com.example.chatbar.domain.card.SpeakerMigrationPreservationTest --tests com.example.chatbar.domain.card.CharacterSpeakerMigrationTest --no-daemon --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+          fi
+          code=$?
+          echo "$code" > app/build/speaker-isolation-evidence/gradle-exit.txt
+          if [ "$VERSION" = fixed ]; then exit "$code"; fi
+          python3 - <<'PY'
+          import xml.etree.ElementTree as E
+          from pathlib import Path
+          r=E.parse('app/build/test-results/testDebugUnitTest/TEST-com.example.chatbar.domain.card.SpeakerMigrationIsolationTest.xml').getroot()
+          failures={t.get('name') for t in r.findall('testcase') if t.find('failure') is not None}
+          expected={'repeatedNameKeysPreserveOriginalAndContinueBothNeighborCards','repeatedRootCharactersKeysPreserveBothRawArraysAndContinue','escapedRepeatedNameKeyIsAlsoIsolated','restoreJournalCanCommitOtherRowsWithoutChangingRefusedCard','skippedCardIsRetriedAfterColdOpenAndCanLaterMigrate'}
+          assert int(r.get('tests'))==8 and int(r.get('skipped'))==0 and failures==expected,(r.attrib,failures)
+          assert all('IllegalArgumentException' in t.find('failure').get('type','') for t in r.findall('testcase') if t.find('failure') is not None)
+          Path('app/build/speaker-isolation-evidence/EXPECTED_OLD_FAILURES_VERIFIED.txt').write_text('\n'.join(sorted(failures)))
+          PY
+      - name: Capture unchanged production and actual source
+        if: always()
+        run: |
+          mkdir -p app/app/build/speaker-isolation-evidence
+          git rev-parse HEAD > app/app/build/speaker-isolation-evidence/source-sha.txt
+          git diff -- app/app/src/main > app/app/build/speaker-isolation-evidence/main-source-diff.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: speaker-isolation-${{ matrix.version }}
+          path: |
+            app/app/build/speaker-isolation-evidence/
+            app/app/build/test-results/testDebugUnitTest/
+            app/app/build/reports/tests/testDebugUnitTest/
