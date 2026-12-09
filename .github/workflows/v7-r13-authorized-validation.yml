@@ -99,7 +99,7 @@ jobs:
         run: git config --global core.longpaths true
       - uses: actions/checkout@v4
         with:
-          ref: 3cf67f21f8bdb436919f21a7ba715298fbd1094d
+          ref: 8b41253070b1a0a26cbafaad0fa11b4a319d3ad8
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -113,16 +113,16 @@ jobs:
         working-directory: app
         run: |
           $sourceSha = git rev-parse HEAD
-          if ($sourceSha -ne '3cf67f21f8bdb436919f21a7ba715298fbd1094d') { throw 'Unexpected source' }
+          if ($sourceSha -ne '8b41253070b1a0a26cbafaad0fa11b4a319d3ad8') { throw 'Unexpected source' }
           if (git status --porcelain) { throw 'Dirty source' }
-          .\gradlew.bat :desktopApp:compileKotlin :app:compileLanPreviewKotlin '-PlanSyncPreviewSeries=next' '-PlanSyncPreviewCode=87' '-Pkotlin.daemon.jvmargs=-Xmx4g' --no-daemon --max-workers=1 --no-parallel --console=plain --stacktrace 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/r13-platform-3cf.log"
+          .\gradlew.bat :desktopApp:compileKotlin :app:compileLanPreviewKotlin '-PlanSyncPreviewSeries=next' '-PlanSyncPreviewCode=87' '-Pkotlin.daemon.jvmargs=-Xmx4g' --no-daemon --max-workers=1 --no-parallel --console=plain --stacktrace 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/memory-platform-8b412530.log"
           $compileExit = $LASTEXITCODE
           if ($compileExit -ne 0) { exit $compileExit }
           if (git status --porcelain) { throw 'Source changed during compile' }
-          @{ source=$sourceSha; targets=@(':desktopApp:compileKotlin',':app:compileLanPreviewKotlin'); exitCode=$compileExit; os='Windows'; scope='Compilation only; no package, signature, installation or device acceptance' } | ConvertTo-Json -Depth 4 | Set-Content "$env:RUNNER_TEMP/r13-platform-3cf.json" -Encoding utf8
+          @{ source=$sourceSha; targets=@(':desktopApp:compileKotlin',':app:compileLanPreviewKotlin'); exitCode=$compileExit; os='Windows'; scope='Compilation only; no package, signature, installation or device acceptance' } | ConvertTo-Json -Depth 4 | Set-Content "$env:RUNNER_TEMP/memory-platform-8b412530.json" -Encoding utf8
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: r13-platform-3cf-compile-originals
-          path: ${{ runner.temp }}/r13-platform-3cf.*
+          name: memory-platform-8b412530-compile-originals
+          path: ${{ runner.temp }}/memory-platform-8b412530.*
           if-no-files-found: warn
