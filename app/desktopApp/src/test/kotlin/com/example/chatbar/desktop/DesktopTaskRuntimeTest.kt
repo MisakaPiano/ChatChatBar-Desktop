@@ -70,7 +70,7 @@ class DesktopTaskRuntimeTest {
                 chats.updateSession(session.copy(audiobookModeEnabled = true, longTermMemoryEnabled = false))
                 val old = chats.addMessage(com.example.chatbar.data.local.entity.ChatMessage("old-voice-source", sessionId,
                     MessageRole.ASSISTANT, "<n=\"Alice\"/>[hello]()", createdAt = 1, updatedAt = 1))
-                container.settingsRepository.updateAppSettings { it.copy(momentsEnabled = true, fishAudioTtsModelId = "s2.1-pro-free") }
+                container.settingsRepository.updateAppSettings { it.copy(momentsEnabled = true, fishAudioTtsModelId = "s3-pro-free") }
                 container.fishAudioCredentials.save("synthetic-not-real")
                 val runtime = container.taskRuntime
                 val chat = runtime.launchChat(sessionId, "new reply")

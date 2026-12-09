@@ -1,0 +1,96 @@
+name: Verify PR9 Windows failures on exact base
+on:
+  push:
+    branches: [codex/desktop-fish-pr9-ci-base-20261210]
+    paths:
+      - .github/workflows/desktop-fish-pr9-windows-base.yml
+      - app/desktopApp/src/test/kotlin/com/example/chatbar/desktop/DesktopTaskRuntimeTest.kt
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-base-counters:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      CCB_PREVIEW_NATIVE_DPAPI: "1"
+    steps:
+      - run: git config --global core.longpaths true
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Bind exact product and original six failure methods
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path 'pr9-windows-base' | Out-Null
+          git rev-parse HEAD | Set-Content 'pr9-windows-base/control-source.txt'
+          $folder = Join-Path $env:RUNNER_TEMP 'ccb-pr9-base-counter'
+          New-Item -ItemType Directory -Path $folder | Out-Null
+          Add-Type 'using System.Text; using System.Runtime.InteropServices; public static class Pr9BasePath { [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)] public static extern uint GetLongPathName(string path, StringBuilder result, uint size); }'
+          $buffer = New-Object System.Text.StringBuilder 32768
+          if ([Pr9BasePath]::GetLongPathName($folder, $buffer, 32768) -eq 0) { throw 'CANONICAL_TEMP_UNCONFIRMED' }
+          "TEMP=$buffer" >> $env:GITHUB_ENV
+          "TMP=$buffer" >> $env:GITHUB_ENV
+          git checkout --detach f74905aa188f8a6971a5790428c69141c688a937
+          if ($LASTEXITCODE -ne 0) { throw 'BASE_CHECKOUT_FAILED' }
+          git rev-parse HEAD | Set-Content 'pr9-windows-base/base-source.txt'
+          git rev-parse 'HEAD^{tree}' | Set-Content 'pr9-windows-base/base-tree.txt'
+          python -c "import subprocess,pathlib; p='app/desktopApp/src/test/kotlin/com/example/chatbar/desktop/DesktopTaskRuntimeTest.kt'; b=subprocess.check_output(['git','show','349bdfe5aba5e70c343cf2fcaa68ccdc20324bd7:'+p]); c=subprocess.check_output(['git','show',pathlib.Path('pr9-windows-base/control-source.txt').read_text(encoding='utf-8-sig').strip()+':'+p]); q=bytes([34]); old=b'fishAudioTtsModelId = '+q+b's2.1-pro-free'+q; new=b'fishAudioTtsModelId = '+q+b's3-pro-free'+q; assert b.count(old)==1; assert c==b.replace(old,new,1)"
+          if ($LASTEXITCODE -ne 0) { throw 'ACTIVE_FIXTURE_DELTA_UNCONFIRMED' }
+      - name: Reproduce all six original methods on fixed f749 product
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          Push-Location app
+          try {
+            .\gradlew.bat :desktopApp:test `
+            --tests 'com.example.chatbar.desktop.DesktopB1CIntegrationTest.actual Shell task navigation reveals only its matching character candidate without generation or losing draft' `
+            --tests 'com.example.chatbar.desktop.DesktopCommunityControllerTest.real community owner previews without counts imports through typed custody and obeys a later shutdown' `
+            --tests 'com.example.chatbar.desktop.DesktopCommunityPanelTest.actual bilingual community panel preserves preview import conflict and explicit publication boundaries' `
+            --tests 'com.example.chatbar.desktop.DesktopManagementControllerTest.per item export routes use existing Character JSON PNG Format and native ST authorities' `
+            --tests 'com.example.chatbar.desktop.DesktopPhase7ImagesTest.export replacement changes visible cover without changing package or entity' `
+            --tests 'com.example.chatbar.desktop.DesktopTaskRuntimeTest.completed old reply voice overlaps chat and serial image Moments while each Stop keeps other owners running' `
+              -PdesktopTestHeadless=true --no-daemon --stacktrace *> ../pr9-windows-base/base.log
+            $result = $LASTEXITCODE
+          } finally { Pop-Location }
+          New-Item -ItemType Directory -Path pr9-windows-base/base -Force | Out-Null
+          Copy-Item app/desktopApp/build/test-results/test/TEST-*.xml pr9-windows-base/base/
+          python -c "import pathlib,xml.etree.ElementTree as E,json; xs=[E.parse(p).getroot() for p in pathlib.Path('pr9-windows-base/base').glob('TEST-*.xml')]; t={k:sum(int(x.get(k,0)) for x in xs) for k in ['tests','failures','errors','skipped']}; fs={x.get('name')+'.'+c.get('name'):c.find('failure').get('type') for x in xs for c in x.findall('testcase') if c.find('failure') is not None}; expected={'com.example.chatbar.desktop.DesktopB1CIntegrationTest.actual Shell task navigation reveals only its matching character candidate without generation or losing draft': 'java.awt.HeadlessException', 'com.example.chatbar.desktop.DesktopCommunityControllerTest.real community owner previews without counts imports through typed custody and obeys a later shutdown': 'java.lang.AssertionError', 'com.example.chatbar.desktop.DesktopCommunityPanelTest.actual bilingual community panel preserves preview import conflict and explicit publication boundaries': 'kotlinx.coroutines.TimeoutCancellationException', 'com.example.chatbar.desktop.DesktopManagementControllerTest.per item export routes use existing Character JSON PNG Format and native ST authorities': 'java.lang.AssertionError', 'com.example.chatbar.desktop.DesktopPhase7ImagesTest.export replacement changes visible cover without changing package or entity': 'java.lang.AssertionError'}; pathlib.Path('pr9-windows-base/base-result.json').write_text(json.dumps(dict(totals=t,failures=fs)),encoding='utf-8'); assert t==dict(tests=6,failures=5,errors=0,skipped=0),(t,fs); assert fs==expected,(fs,expected)"
+          if ($result -eq 0 -or $LASTEXITCODE -ne 0) { throw 'EXACT_BASE_COUNTERS_MISMATCH' }
+      - name: Validate original task-overlap assertions using current free tier on unchanged PR product
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $control = (Get-Content pr9-windows-base/control-source.txt -Raw).Trim()
+          git checkout --detach 349bdfe5aba5e70c343cf2fcaa68ccdc20324bd7
+          if ($LASTEXITCODE -ne 0) { throw 'PR_PRODUCT_CHECKOUT_FAILED' }
+          python -c "import pathlib,subprocess; p='app/desktopApp/src/test/kotlin/com/example/chatbar/desktop/DesktopTaskRuntimeTest.kt'; control=pathlib.Path('pr9-windows-base/control-source.txt').read_text(encoding='utf-8-sig').strip(); pathlib.Path(p).write_bytes(subprocess.check_output(['git','show',control+':'+p]))"
+          git diff --exit-code 349bdfe5aba5e70c343cf2fcaa68ccdc20324bd7 -- app/desktopApp/src/main app/sharedCore/src/main
+          if ($LASTEXITCODE -ne 0) { throw 'PR_PRODUCTION_CHANGED' }
+          git diff -- app/desktopApp/src/test/kotlin/com/example/chatbar/desktop/DesktopTaskRuntimeTest.kt | Set-Content pr9-windows-base/active-fixture-only.diff
+          Push-Location app
+          try {
+            .\gradlew.bat :desktopApp:test --tests 'com.example.chatbar.desktop.DesktopTaskRuntimeTest.completed old reply voice overlaps chat and serial image Moments while each Stop keeps other owners running' -PdesktopTestHeadless=true --no-daemon --stacktrace *> ../pr9-windows-base/fixed-active.log
+            $result = $LASTEXITCODE
+          } finally { Pop-Location }
+          New-Item -ItemType Directory -Path pr9-windows-base/fixed-active -Force | Out-Null
+          Copy-Item app/desktopApp/build/test-results/test/TEST-*.xml pr9-windows-base/fixed-active/
+          python -c "import pathlib,xml.etree.ElementTree as E,json; xs=[E.parse(p).getroot() for p in pathlib.Path('pr9-windows-base/fixed-active').glob('TEST-*.xml')]; t={k:sum(int(x.get(k,0)) for x in xs) for k in ['tests','failures','errors','skipped']}; assert t==dict(tests=1,failures=0,errors=0,skipped=0),t; pathlib.Path('pr9-windows-base/fixed-active-result.json').write_text(json.dumps(t),encoding='utf-8')"
+          if ($result -ne 0 -or $LASTEXITCODE -ne 0) { throw 'ACTIVE_CURRENT_TIER_NOT_VERIFIED' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr9-windows-fixed-base-counters
+          path: pr9-windows-base/
+          if-no-files-found: error
