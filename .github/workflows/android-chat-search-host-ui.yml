@@ -17,6 +17,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/search-host-ui"
           cp tools/chat-search-host-ui/* "$RUNNER_TEMP/search-host-ui/"
+          git fetch --no-tags --depth=1 origin e11d8eb078a745e85a428dc342e991b0f967066e
           git checkout --detach e11d8eb078a745e85a428dc342e991b0f967066e
           mkdir -p tools/chat-search-host-ui
           cp "$RUNNER_TEMP/search-host-ui/"* tools/chat-search-host-ui/
