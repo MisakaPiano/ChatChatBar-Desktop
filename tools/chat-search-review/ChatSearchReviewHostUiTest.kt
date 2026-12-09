@@ -720,4 +720,85 @@ class ChatSearchReviewHostUiTest {
         note("PASS actual production locator timeout restored prior window/offset; message files and both drafts unchanged")
     }
 
+
+    private class ReviewRoute(val chat: () -> ChatViewModel?, val leave: () -> Unit)
+    private fun homeFailureRoute(beforeNavigation: (ChatRoute) -> Unit): ReviewRoute {
+        val homeVm = rule.runOnUiThread { HomeViewModel().also { home = it } }
+        var currentChat: ChatViewModel? = null
+        var goBack: (() -> Unit)? = null
+        rule.setContent {
+            var route by remember { mutableStateOf<ChatRoute?>(null) }
+            ChatBarTheme {
+                val current = route
+                if (current == null) HomeScreen(onNavigate = {
+                    val next = it as ChatRoute
+                    beforeNavigation(next)
+                    route = next
+                }, viewModel = homeVm)
+                else {
+                    val vm = remember(current.sessionId) { ChatViewModel(current.sessionId).also { vms.add(it); currentChat = it } }
+                    goBack = { route = null }
+                    ChatScreen(current.sessionId, onBack = { route = null }, viewModel = vm, initialMessageId = current.messageId)
+                }
+            }
+        }
+        return ReviewRoute({ currentChat }, { rule.runOnUiThread { requireNotNull(goBack).invoke() } })
+    }
+    private fun <T> readWithoutBlockingMain(block: suspend () -> T): T {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val result = scope.async { block() }
+        return try { awaitVm { result.isCompleted }; runBlocking { result.await() } } finally { scope.cancel() }
+    }
+    @Test fun missingHomeTargetWithoutSavedPositionReturnsToOrdinaryLatestWindow() {
+        runBlocking { app.chatRepository.deleteScrollPosition("s") }
+        val before = messageBytes()
+        val route = homeFailureRoute { runBlocking { app.chatRepository.deleteMessage("m0", "s") } }
+        rule.onNodeWithContentDescription("搜索会话与消息").performClick()
+        query("Ancient needle"); waitText("找到 1 条"); select(ancient)
+        awaitVm { route.chat()?.initialMessageLoadCompleted?.value == true && ShadowToast.getTextOfLatestToast()?.toString()?.contains("无法定位") == true }
+        rule.waitForIdle()
+        rule.onNodeWithText("Ordinary line 329", substring = true).assertIsDisplayed()
+        assertEquals("m329", route.chat()!!.messages.value.last().id)
+        val state = actualListState()
+        assertTrue(state.layoutInfo.visibleItemsInfo.any { it.key == "m329" })
+        confirmDraft(); assertEquals(before - "s_m0.json", messageBytes())
+        note("PASS no stored position: failed Home target returns to actual latest m329, not the failed target window; all other message bytes/drafts retained")
+    }
+    @Test fun unreadableOriginalAnchorRemainsUncommittedAndCanBeRetried() {
+        val anchor = File(files, "entities/chat_messages/s_m150.json")
+        val original = anchor.readBytes(); val before = messageBytes()
+        val route = homeFailureRoute {
+            runBlocking { app.chatRepository.deleteMessage("m0", "s") }
+            anchor.writeText("{invalid synthetic saved anchor")
+        }
+        rule.onNodeWithContentDescription("搜索会话与消息").performClick()
+        query("Ancient needle"); waitText("找到 1 条"); select(ancient)
+        awaitVm { route.chat()?.initialMessageLoadCompleted?.value == true && ShadowToast.getTextOfLatestToast()?.toString()?.contains("无法定位") == true }
+        rule.waitForIdle()
+        val toast = ShadowToast.getTextOfLatestToast()?.toString().orEmpty()
+        // Failure diagnostics force disposal only on the already-wrong branch. The
+        // passing branch stays in the actual ChatScreen and exercises its retry UI.
+        if (!toast.contains("原阅读位置已保留")) {
+            route.leave(); rule.waitForIdle()
+            val overwritten = readWithoutBlockingMain {
+                withTimeout(10_000) {
+                    var current = app.chatRepository.getScrollPosition("s")!!
+                    while (current.capturedAt <= 1L) { delay(10); current = app.chatRepository.getScrollPosition("s")!! }
+                    current
+                }
+            }
+            note("FAIL diagnostic unreadable anchor: toast=$toast; after-disposal=$overwritten")
+        }
+        assertTrue("An unreadable saved anchor must not be accepted as a successful fallback", toast.contains("原阅读位置已保留"))
+        val retained = readWithoutBlockingMain { app.chatRepository.getScrollPosition("s") }!!
+        assertEquals("m150", retained.anchorMessageId); assertEquals(13, retained.scrollOffset); assertEquals(1L, retained.capturedAt)
+        confirmDraft()
+        anchor.writeBytes(original)
+        rule.onNodeWithContentDescription("搜索此会话").assertIsEnabled()
+        searchHere("Ordinary line 150"); select("Ordinary line 150"); waitText("Ordinary line 150")
+        rule.onNodeWithText("Ordinary line 150", substring = true).assertIsDisplayed()
+        confirmDraft(); assertEquals(before - "s_m0.json", messageBytes())
+        note("PASS unreadable original anchor retains durable m150/13/version1; after synthetic file recovery, same Screen search retry works and all other bytes/drafts remain")
+    }
+
 }

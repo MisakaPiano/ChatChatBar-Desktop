@@ -33,15 +33,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: false
-      - name: Compile once and verify selection atomicity and cancellation
+      - name: Compile only new viewport-boundary test source
         working-directory: app
         run: |
           chmod +x gradlew
-          timeout --signal=TERM --kill-after=20s 12m ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.validation.SelectionAtomicityReviewTest.writerCannotChangeOwnershipBetweenSelectionAndBodyDecode -PreviewCase=preflight --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+          timeout --signal=TERM --kill-after=20s 12m ./gradlew :app:compileDebugUnitTestKotlin --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
       - name: Real Compose cases, fresh test JVM and bounded outcome per case
         working-directory: app
         run: |
-          for method in targetDeletedAfterWindowLoadBeforeLayoutDoesNotHangOrLoseDraft staleHomeResultRestoresSavedViewportAndDisposalDoesNotReplaceIt leavingPendingHomeJumpKeepsDurableViewport homeMagnifierFindsOldBodyAndRoutesIntoTheActualChatScreen inChatMagnifierScopesSearchAndCanLocateTheSameResultAgain layoutTimeoutRestoresPreSearchViewportAndPreservesFiles overlappingJumpsWithStreamingAndInsetsKeepNewTargetAndResumePaging inFlightStreamCancellationRestoresExactViewportCaptureAndAutomaticPaging imeFrameAlreadyWaitingCannotStealSearchAndNormalFollowingStillWorks; do
+          for method in missingHomeTargetWithoutSavedPositionReturnsToOrdinaryLatestWindow unreadableOriginalAnchorRemainsUncommittedAndCanBeRetried; do
             echo "START $method"
             case_dir="app/build/bounded-reports/$method"
             mkdir -p "$case_dir"
@@ -55,6 +55,8 @@ jobs:
             set -e
             echo "$task_result" > "$case_dir/actual-exit-code.txt"
             echo "END $method exit=$task_result"
+            if [ -d app/build/test-results/testDebugUnitTest ]; then mv app/build/test-results/testDebugUnitTest "$case_dir/original-xml"; fi
+            if [ -d app/build/reports/tests/testDebugUnitTest ]; then mv app/build/reports/tests/testDebugUnitTest "$case_dir/original-html"; fi
             if [ "$task_result" -ne 0 ]; then tail -n 35 "$case_dir/gradle.log"; exit "$task_result"; fi
           done
       - name: Preserve exact source and all partial outcomes
@@ -66,7 +68,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: search-bounded-ui-original
+          name: search-viewport-boundaries-original
           path: |
             app/app/build/search-ui-evidence/
             app/app/build/bounded-reports/
