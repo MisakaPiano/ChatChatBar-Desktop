@@ -7,13 +7,14 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.withPermit
 import okhttp3.*
 import okio.BufferedSink
 
 /** Explicit formal synthesis adapter. Reuses official serialization; never accepts a sample URL.
- * This engineering slice authorizes only the time-bounded free profile, no paid fallback.
+ * Uses the exact explicitly selected model; no missing, unknown or paid fallback.
  */
 internal class DesktopFishVoiceTransport(
     private val credentials: DesktopFishAudioCredentials,
@@ -23,7 +24,14 @@ internal class DesktopFishVoiceTransport(
     private val today: () -> LocalDate = { LocalDate.now(ZoneOffset.UTC) },
     private val diagnostics: DesktopTransportDiagnosticsOwner? = null,
 ) {
-    private class Attempt(val exchanges: AtomicInteger = AtomicInteger())
+    private class Attempt(private val media: DesktopMediaDiagnosticRecorder?) {
+        val exchanges = AtomicInteger()
+        private val recorded = AtomicBoolean()
+        fun recordStarted(request: Request) {
+            if (recorded.compareAndSet(false, true)) media?.attemptStarted(request)
+        }
+    }
+    private class ModelAdmissionRejected(cause: IllegalArgumentException) : IOException(cause.message, cause)
     private val client = client.newBuilder().dispatcher(Dispatcher()).connectionPool(ConnectionPool())
         .retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false)
         .authenticator(Authenticator.NONE).proxyAuthenticator(Authenticator.NONE)
@@ -31,6 +39,12 @@ internal class DesktopFishVoiceTransport(
         .addNetworkInterceptor { chain ->
             val attempt = checkNotNull(chain.request().tag(Attempt::class.java))
             if (attempt.exchanges.incrementAndGet() != 1) throw IOException("禁止重复语音请求")
+            // Dispatcher queues and rejected-response backoff may cross model retirement.
+            // Check the frozen wire header immediately before every actual HTTP exchange.
+            try { DesktopFishModelPolicy.synthesis(chain.request().header("model").orEmpty(), today()) }
+            catch (rejected: IllegalArgumentException) { throw ModelAdmissionRejected(rejected) }
+            try { attempt.recordStarted(chain.request()) }
+            catch (failure: Exception) { throw IOException("Fish 请求诊断记录失败；未发送请求", failure) }
             chain.proceed(chain.request())
         }.build()
     private val lock = Any()
@@ -41,8 +55,7 @@ internal class DesktopFishVoiceTransport(
         voiceId: String, onRetry: (Int, Long) -> Unit = { _, _ -> },
         onProgress: (FishAudioDownloadProgress.Downloading) -> Unit = {},
     ): FishAudioStoredAudio = DesktopFishTtsAdmission.slots.withPermit {
-        check(modelId == FishAudioTtsModels.S2_1_PRO_FREE) { "仅免费模型已获授权；收费或失效模型不会被替换" }
-        check(!today().isAfter(LocalDate.of(2026, 11, 30))) { "免费资格需要重新核验；未发送请求" }
+        DesktopFishModelPolicy.synthesis(modelId, today())
         require(referenceId.isNotBlank() && referenceId.length <= 256 && text.isNotBlank())
         val credential = try { credentials.currentCall() } catch (_: Exception) { error("Fish 安全凭据不可用") }
         val key = credential.read()?.takeIf(String::isNotBlank) ?: error("Fish 安全凭据不可用")
@@ -65,7 +78,7 @@ internal class DesktopFishVoiceTransport(
         media: DesktopMediaDiagnosticRecorder?,
     ): FishAudioStoredAudio {
         val body = checkNotNull(original.body)
-        val attempt = Attempt()
+        val attempt = Attempt(media)
         val request = original.newBuilder().tag(Attempt::class.java, attempt).post(object : RequestBody() {
             override fun contentType() = body.contentType()
             override fun contentLength() = body.contentLength()
@@ -79,12 +92,24 @@ internal class DesktopFishVoiceTransport(
                 continuation.invokeOnCancellation { call.cancel() }
                 fun finish() { synchronized(lock) { calls.remove(call) }; done.complete(Unit) }
                 fun failure(): Throwable = IllegalStateException("Fish 语音网络失败；未自动重放")
-                try { media?.attemptStarted(request); call.enqueue(object : Callback {
+                try { call.enqueue(object : Callback {
                     override fun onFailure(call: Call, e: IOException) {
-                        try { if (continuation.isActive) continuation.resumeWith(Result.failure(failure())) } finally { finish() }
+                        try {
+                            // A known local refusal is not a sent attempt. Unknown network failures
+                            // retain their original uncertain-attempt accounting.
+                            val observed = runCatching {
+                                if (e !is ModelAdmissionRejected) attempt.recordStarted(request)
+                                if (e is ModelAdmissionRejected) e else failure()
+                            }.getOrElse { failure() }
+                            if (continuation.isActive) continuation.resumeWith(Result.failure(observed))
+                        } finally { finish() }
                     }
                     override fun onResponse(call: Call, response: Response) {
                         try { response.use { result ->
+                            if (runCatching { attempt.recordStarted(request) }.isFailure) {
+                                if (continuation.isActive) continuation.resumeWith(Result.failure(failure()))
+                                return@use
+                            }
                             media?.response(result.code)
                             if (!continuation.isActive) return
                             val audio = runCatching {
@@ -110,7 +135,10 @@ internal class DesktopFishVoiceTransport(
                             else audio.getOrNull()?.let { runBlocking { store.deleteIfOwned(it.path) } }
                         } } finally { finish() }
                     }
-                }) } catch (_: Exception) { finish(); if (continuation.isActive) continuation.resumeWith(Result.failure(failure())) }
+                }) } catch (_: Exception) {
+                    try { attempt.recordStarted(request) } catch (_: Exception) { /* Original dispatch failure remains visible below. */ }
+                    finish(); if (continuation.isActive) continuation.resumeWith(Result.failure(failure()))
+                }
             }
         } finally { withContext(NonCancellable) { done.await() } }
     }

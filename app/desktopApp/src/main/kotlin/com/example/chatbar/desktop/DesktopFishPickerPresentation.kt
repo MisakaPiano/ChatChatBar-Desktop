@@ -128,7 +128,7 @@ internal fun DesktopFishPickerContent(controller: DesktopFishPickerController, c
             FishTools.GENERATE -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FishCaption(current?.let { "预览目标 · ${it.title}" } ?: "先点击音色卡，设为预览目标")
                 DesktopFishField("免费预览文本（1–120 字）", text) { text = it }
-                FishCaption("仅 s2.1-pro-free；点击生成即授权本次免费请求。首次结果在本音色库内复用，修改文字不会重新生成。", maxLines = 5)
+                FishCaption("仅 s3-pro-free（公平使用限制）；点击生成授权本次免费请求。首次结果在本音色库内复用，修改文字不会重新生成。", maxLines = 5)
                 FishAction("生成 / 重播免费预览", "生成 / 重播免费预览", icon = DesktopAppIcons.Play,
                     enabled = preview != null && current != null && text.isNotBlank() &&
                         text.codePointCount(0, text.length) <= 120 && !audio.busy && !audio.playing) {

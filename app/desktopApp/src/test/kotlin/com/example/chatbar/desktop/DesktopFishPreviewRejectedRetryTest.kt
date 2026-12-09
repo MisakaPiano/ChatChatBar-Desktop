@@ -37,7 +37,7 @@ class DesktopFishPreviewRejectedRetryTest {
             f.server.enqueue(MockResponse().setResponseCode(status).setHeader("Retry-After", "0").setBody("synthetic rejection"))
             f.server.enqueue(f.audio())
             val waits = mutableListOf<Long>()
-            val clip = f.transport.generate("reference", "  original🙂  ", "s2.1-pro-free", f.store,
+            val clip = f.transport.generate("reference", "  original🙂  ", "s3-pro-free", f.store,
                 onRetry = { attempt, wait ->
                     assertEquals(1, attempt); waits += wait
                     f.accounts.select(DesktopAccountService.FISH, f.next)
@@ -49,7 +49,11 @@ class DesktopFishPreviewRejectedRetryTest {
             val second = assertNotNull(f.server.takeRequest(1, TimeUnit.SECONDS))
             assertEquals("Bearer synthetic-first", first.getHeader("Authorization"))
             assertEquals(first.getHeader("Authorization"), second.getHeader("Authorization"))
-            assertEquals(first.body.readUtf8(), second.body.readUtf8())
+            assertEquals("s3-pro-free", first.getHeader("model"))
+            assertEquals("s3-pro-free", second.getHeader("model"))
+            val originalPayload = first.body.readUtf8()
+            assertTrue(originalPayload.contains("\"latency\":\"normal\""))
+            assertEquals(originalPayload, second.body.readUtf8())
             val rows = f.latest()
             assertEquals(2, rows.size)
             assertTrue(rows.all { it.accountId == f.first })
@@ -64,7 +68,7 @@ class DesktopFishPreviewRejectedRetryTest {
             repeat(3) { f.server.enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "0")) }
             f.server.enqueue(f.audio())
             val error = assertFailsWith<DesktopFishPreviewHttpFailure> {
-                f.transport.generate("reference", "hello", "s2.1-pro-free", f.store)
+                f.transport.generate("reference", "hello", "s3-pro-free", f.store)
             }
             assertEquals(503, error.status); assertEquals(3, error.attempts)
             assertEquals(3, f.server.requestCount)
@@ -79,7 +83,7 @@ class DesktopFishPreviewRejectedRetryTest {
             f.server.enqueue(MockResponse().setResponseCode(status).setHeader("Retry-After", "0")
                 .setHeader("Location", f.server.url("/other")).setHeader("Content-Type", "audio/mpeg").setBody("not mp3"))
             f.server.enqueue(f.audio())
-            assertFails { f.transport.generate("reference", "hello", "s2.1-pro-free", f.store) }
+            assertFails { f.transport.generate("reference", "hello", "s3-pro-free", f.store) }
             assertEquals(1, f.server.requestCount)
             assertEquals(0L, Files.list(f.directory).use { it.count() })
         }
@@ -90,7 +94,7 @@ class DesktopFishPreviewRejectedRetryTest {
         fixture.use { f ->
             f.server.enqueue(MockResponse().setHeader("Content-Type", "audio/mpeg").setBody("not mp3"))
             f.server.enqueue(f.audio())
-            assertFails { f.transport.generate("reference", "hello", "s2.1-pro-free", f.store) }
+            assertFails { f.transport.generate("reference", "hello", "s3-pro-free", f.store) }
             assertEquals(1, f.server.requestCount)
             val retained = Files.list(f.directory).use { it.toList() }
             assertEquals(1, retained.size)
@@ -107,7 +111,7 @@ class DesktopFishPreviewRejectedRetryTest {
         Fixture().use { f ->
             f.server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
             f.server.enqueue(f.audio())
-            assertFails { f.transport.generate("reference", "hello", "s2.1-pro-free", f.store) }
+            assertFails { f.transport.generate("reference", "hello", "s3-pro-free", f.store) }
             assertEquals(1, f.server.requestCount)
             assertNull(f.latest().single().media?.httpStatus)
         }
@@ -118,7 +122,7 @@ class DesktopFishPreviewRejectedRetryTest {
             val permits = DesktopFishTtsAdmission.slots.availablePermits
             f.server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "60"))
             val waiting = CompletableDeferred<Long>()
-            val job = launch { f.transport.generate("reference", "hello", "s2.1-pro-free", f.store,
+            val job = launch { f.transport.generate("reference", "hello", "s3-pro-free", f.store,
                 onRetry = { _, wait -> waiting.complete(wait) }) }
             assertTrue(withTimeout(5000) { waiting.await() } >= 60_000)
             assertEquals(permits - 1, DesktopFishTtsAdmission.slots.availablePermits)

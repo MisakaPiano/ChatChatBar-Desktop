@@ -1,0 +1,144 @@
+name: Desktop Fish official model selection alignment
+on:
+  push:
+    branches: [codex/desktop-fish-official-models-20261208]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: desktop-fish-official-models-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - run: git config --global core.longpaths true
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Bind exact source and canonical synthetic temporary path
+        shell: pwsh
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP 'ccb-fish-model-alignment'
+          New-Item -ItemType Directory -Path $folder | Out-Null
+          Add-Type 'using System.Text; using System.Runtime.InteropServices; public static class FishModelPath { [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)] public static extern uint GetLongPathName(string path, StringBuilder result, uint size); }'
+          $buffer = New-Object System.Text.StringBuilder 32768
+          if ([FishModelPath]::GetLongPathName($folder, $buffer, 32768) -eq 0) { throw 'SYNTHETIC_NATIVE_PATH_UNCONFIRMED' }
+          "TEMP=$buffer" >> $env:GITHUB_ENV
+          "TMP=$buffer" >> $env:GITHUB_ENV
+          New-Item -ItemType Directory -Path 'fish-model-review' | Out-Null
+          git rev-parse HEAD | Set-Content 'fish-model-review/source.txt'
+          git rev-parse 'HEAD^{tree}' | Set-Content 'fish-model-review/tree.txt'
+      - name: Verify actual chat confirmations preview and transport regressions
+        working-directory: app
+        env:
+          CCB_FISH_REVIEW_DIR: ${{ github.workspace }}/fish-model-review/fixed/screenshots
+        run: >-
+          .\gradlew.bat :desktopApp:test
+          --tests 'com.example.chatbar.desktop.DesktopFishModelAlignmentTest'
+          --tests 'com.example.chatbar.desktop.DesktopFishSendBoundaryTest'
+          --tests 'com.example.chatbar.desktop.DesktopFishBillingConsentTest'
+          --tests 'com.example.chatbar.desktop.DesktopChatVoicePresentationTest'
+          --tests 'com.example.chatbar.desktop.DesktopFishGenerationTest'
+          --tests 'com.example.chatbar.desktop.DesktopChatVoiceRuntimeTest'
+          --tests 'com.example.chatbar.desktop.DesktopFishPreviewTest'
+          --tests 'com.example.chatbar.desktop.DesktopFishRejectedRetryTest'
+          --tests 'com.example.chatbar.desktop.DesktopFishPreviewRejectedRetryTest'
+          --tests 'com.example.chatbar.desktop.DesktopFishMediaUsageTest'
+          --tests 'com.example.chatbar.desktop.DesktopFishPreviewUsageTest'
+          --tests 'com.example.chatbar.desktop.DesktopFishPresentationTest'
+          --tests 'com.example.chatbar.desktop.DesktopFishSettingsBindingTest'
+          --tests 'com.example.chatbar.desktop.DesktopVoiceTtsAdmissionTest'
+          -PdesktopTestHeadless=true --no-daemon --stacktrace
+      - name: Verify request serialization and saved settings compatibility
+        working-directory: app
+        run: >-
+          .\gradlew.bat :sharedCore:test
+          --tests 'com.example.chatbar.domain.voice.FishAudioRequestFactoryTest'
+          --tests 'com.example.chatbar.domain.voice.FishAudioSharedContractTest'
+          --tests 'com.example.chatbar.domain.voice.VoiceGenerationPolicyTest'
+          --tests 'com.example.chatbar.data.repository.AppSettingsSerializationTest'
+          -PdesktopTestHeadless=true --no-daemon --stacktrace
+      - name: Preserve fixed-source reports before old-product counter
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($module in @('desktopApp', 'sharedCore')) {
+            $reports = "app/$module/build/test-results/test"
+            if (Test-Path $reports) {
+              New-Item -ItemType Directory -Path "fish-model-review/fixed/$module" -Force | Out-Null
+              Copy-Item "$reports/TEST-*.xml" "fish-model-review/fixed/$module/"
+            }
+          }
+          $classes = @(Get-ChildItem app/desktopApp/build/classes/kotlin/test -Recurse -Filter '*.class' |
+            Where-Object { $_.Name -like 'DesktopFishBillingConsentTest*.class' -or $_.Name -like 'DesktopFishMediaUsageTest*.class' } |
+            Sort-Object FullName | ForEach-Object { [ordered]@{ file = $_.Name; sha256 = (Get-FileHash $_.FullName).Hash } })
+          $classes | ConvertTo-Json -Depth 4 | Set-Content fish-model-review/fixed-test-classes.json
+          $pendingClasses = @(Get-ChildItem app/desktopApp/build/classes/kotlin/test -Recurse -Filter 'DesktopFishGenerationTest*.class' |
+            Sort-Object FullName | ForEach-Object { [ordered]@{ file = $_.Name; sha256 = (Get-FileHash $_.FullName).Hash } })
+          $pendingClasses | ConvertTo-Json -Depth 4 | Set-Content fish-model-review/pending-fixed-test-classes.json
+      - name: Reproduce billing and local-refusal findings against exact reviewed old product
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:CCB_FISH_REVIEW_DIR = Join-Path $env:GITHUB_WORKSPACE 'fish-model-review/baseline/screenshots'
+          python -c "import pathlib,subprocess; b='657ba9ab04a3e5f6011047b4f6621430608b91ee'; paths=subprocess.check_output(['git','diff','--name-only',b,'HEAD','--','app/desktopApp/src/main','app/sharedCore/src/main'],text=True).splitlines(); [pathlib.Path(p).write_bytes(subprocess.check_output(['git','show',b+':'+p])) for p in paths]; pathlib.Path('fish-model-review/baseline-production-paths.txt').write_text('\n'.join(paths),encoding='utf-8')"
+          if ($LASTEXITCODE -ne 0) { throw 'BASELINE_SOURCE_NOT_READ' }
+          git diff --exit-code 657ba9ab04a3e5f6011047b4f6621430608b91ee -- app/desktopApp/src/main app/sharedCore/src/main
+          if ($LASTEXITCODE -ne 0) { throw 'BASELINE_PRODUCTION_DIFF' }
+          Push-Location app
+          try {
+            .\gradlew.bat :desktopApp:test --tests 'com.example.chatbar.desktop.DesktopFishBillingConsentTest' --tests 'com.example.chatbar.desktop.DesktopFishMediaUsageTest' -PdesktopTestHeadless=true --no-daemon --stacktrace
+            $baselineExit = $LASTEXITCODE
+          } finally { Pop-Location }
+          New-Item -ItemType Directory -Path fish-model-review/baseline -Force | Out-Null
+          Copy-Item app/desktopApp/build/test-results/test/TEST-*.xml fish-model-review/baseline/
+          python -c "import pathlib,xml.etree.ElementTree as E,json; xs=[E.parse(p).getroot() for p in pathlib.Path('fish-model-review/baseline').glob('TEST-*.xml')]; t={k:sum(int(x.get(k,0)) for x in xs) for k in ['tests','failures','errors','skipped']}; fs=[(c.get('name'),c.find('failure').get('type')) for x in xs for c in x.findall('testcase') if c.find('failure') is not None]; assert t==dict(tests=13,failures=7,errors=0,skipped=0),(t,fs); expected=['whole reply confirmation','single segment confirmation','additional recording discloses','replacement discloses','changed model after confirmation','retirement refusal after rejected','queued first S1 refusal']; assert all(sum(n.startswith(e) for n,_ in fs)==1 for e in expected),fs; assert all(typ in ['java.lang.AssertionError','org.junit.ComparisonFailure'] for _,typ in fs),fs; pathlib.Path('fish-model-review/baseline-result.json').write_text(json.dumps(dict(product='657ba9ab04a3e5f6011047b4f6621430608b91ee',totals=t,failures=fs)),encoding='utf-8')"
+          if ($baselineExit -eq 0 -or $LASTEXITCODE -ne 0) { throw 'BASELINE_EXPECTED_FINDINGS_NOT_REPRODUCED' }
+          $after = @(Get-ChildItem app/desktopApp/build/classes/kotlin/test -Recurse -Filter '*.class' |
+            Where-Object { $_.Name -like 'DesktopFishBillingConsentTest*.class' -or $_.Name -like 'DesktopFishMediaUsageTest*.class' } |
+            Sort-Object FullName | ForEach-Object { [ordered]@{ file = $_.Name; sha256 = (Get-FileHash $_.FullName).Hash } })
+          $after | ConvertTo-Json -Depth 4 | Set-Content fish-model-review/baseline-test-classes.json
+          $before = Get-Content fish-model-review/fixed-test-classes.json -Raw | ConvertFrom-Json
+          if (($before | ConvertTo-Json -Compress) -cne ($after | ConvertTo-Json -Compress)) { throw 'COUNTER_TEST_BYTECODE_CHANGED' }
+          git checkout HEAD -- app/desktopApp/src/main app/sharedCore/src/main
+      - name: Reproduce pending-account handoff against exact source-reviewed predecessor
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:CCB_FISH_REVIEW_DIR = Join-Path $env:GITHUB_WORKSPACE 'fish-model-review/baseline-pending-account/screenshots'
+          python -c "import pathlib,subprocess; b='836a3c60d5543695b5e8b2abbfdcff7846727132'; paths=subprocess.check_output(['git','diff','--name-only',b,'HEAD','--','app/desktopApp/src/main','app/sharedCore/src/main'],text=True).splitlines(); [pathlib.Path(p).write_bytes(subprocess.check_output(['git','show',b+':'+p])) for p in paths]; pathlib.Path('fish-model-review/pending-baseline-production-paths.txt').write_text('\n'.join(paths),encoding='utf-8')"
+          if ($LASTEXITCODE -ne 0) { throw 'PENDING_BASELINE_SOURCE_NOT_READ' }
+          git diff --exit-code 836a3c60d5543695b5e8b2abbfdcff7846727132 -- app/desktopApp/src/main app/sharedCore/src/main
+          if ($LASTEXITCODE -ne 0) { throw 'PENDING_BASELINE_PRODUCTION_DIFF' }
+          Push-Location app
+          try {
+            .\gradlew.bat :desktopApp:test --tests 'com.example.chatbar.desktop.DesktopFishGenerationTest.*pending paid text*' -PdesktopTestHeadless=true --no-daemon --stacktrace
+            $baselineExit = $LASTEXITCODE
+          } finally { Pop-Location }
+          New-Item -ItemType Directory -Path fish-model-review/baseline-pending-account -Force | Out-Null
+          Copy-Item app/desktopApp/build/test-results/test/TEST-*.xml fish-model-review/baseline-pending-account/
+          python -c "import pathlib,xml.etree.ElementTree as E,json; xs=[E.parse(p).getroot() for p in pathlib.Path('fish-model-review/baseline-pending-account').glob('TEST-*.xml')]; t={k:sum(int(x.get(k,0)) for x in xs) for k in ['tests','failures','errors','skipped']}; fs=[(c.get('name'),c.find('failure').get('type')) for x in xs for c in x.findall('testcase') if c.find('failure') is not None]; assert t==dict(tests=3,failures=1,errors=0,skipped=0),(t,fs); assert len(fs)==1 and fs[0][0].startswith('pending paid text confirmation retains initial account') and fs[0][1]=='java.lang.AssertionError',fs; pathlib.Path('fish-model-review/pending-baseline-result.json').write_text(json.dumps(dict(product='836a3c60d5543695b5e8b2abbfdcff7846727132',totals=t,failures=fs)),encoding='utf-8')"
+          if ($baselineExit -eq 0 -or $LASTEXITCODE -ne 0) { throw 'PENDING_BASELINE_EXPECTED_FINDING_NOT_REPRODUCED' }
+          $after = @(Get-ChildItem app/desktopApp/build/classes/kotlin/test -Recurse -Filter 'DesktopFishGenerationTest*.class' |
+            Sort-Object FullName | ForEach-Object { [ordered]@{ file = $_.Name; sha256 = (Get-FileHash $_.FullName).Hash } })
+          $after | ConvertTo-Json -Depth 4 | Set-Content fish-model-review/pending-baseline-test-classes.json
+          $before = Get-Content fish-model-review/pending-fixed-test-classes.json -Raw | ConvertFrom-Json
+          if (($before | ConvertTo-Json -Compress) -cne ($after | ConvertTo-Json -Compress)) { throw 'PENDING_COUNTER_TEST_BYTECODE_CHANGED' }
+          git checkout HEAD -- app/desktopApp/src/main app/sharedCore/src/main
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-fish-official-models-synthetic
+          path: |
+            fish-model-review/
