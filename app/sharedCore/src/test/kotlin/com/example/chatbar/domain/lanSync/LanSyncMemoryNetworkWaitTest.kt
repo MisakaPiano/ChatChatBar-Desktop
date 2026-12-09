@@ -85,13 +85,14 @@ class LanSyncMemoryNetworkWaitTest {
                 override val modelCatalogVersion: Int? = null
             }), service)
 
-        suspend fun enterWaitingThenSwitchAndReconnect() {
+        suspend fun enterWaitingThenSwitchAndReconnect(beforeWait: suspend () -> Unit = {}) {
             models.saveModel(model)
             settings.saveAppSettings(AppSettings(defaultModelId = model.id))
             chats.createSession(waiting); chats.createSession(independent)
             chats.addMessage(ChatMessage.create(waiting.id, MessageRole.USER, "Retained user message in waiting conversation"))
             chats.addMessage(ChatMessage.create(independent.id, MessageRole.USER, "Independent outgoing message"))
             service.ensureMigrated(waiting.id)
+            beforeWait()
             owner.selectSession(waiting.id)
             owner.enqueue(waiting.id, MemoryMaintenanceTrigger.USER_MESSAGE_PERSISTED)
             assertEquals(waiting.id, withTimeout(10_000) { networkRejected.await() })
@@ -201,6 +202,45 @@ class LanSyncMemoryNetworkWaitTest {
         assertNull(node.resolve(later.acknowledge(later.binding, later.requiredBindings, later.requiredRestorations)))
         assertTrue(f.source.open().inspect().resolutions.any { it.operation == later.operation && unit in it.heldUnits && !it.applied })
         before.forEach { (path, bytes) -> assertContentEquals(bytes, Files.readAllBytes(f.source.data.resolve(path))) }
+    }
+
+    @Test fun aPublishedWaitingUnitRetainsItsFrontierWhileAnAppliedIndependentWriteRecoversAfterColdOpen(): Unit = fixture { f ->
+        val origin = f.source.enroll(); val receiver = f.target.enroll()
+        val held = "conversation/${f.waiting.id}"; val independent = "conversation/${f.independent.id}"
+        var previous: LanSyncGroupAppliedUnit? = null
+        f.enterWaitingThenSwitchAndReconnect {
+            f.source.send(origin, origin.commit(origin.inspect().review(setOf(held, independent))))
+            receiver.apply(requireNotNull(f.target.scan(receiver).plan))
+            previous = origin.inspect().nativeState.units.getValue(held)
+        }
+        val before = f.waitingOriginals()
+        val targetRepo = ChatRepository(JsonFileStorage(f.target.data))
+        val message = targetRepo.addMessage(ChatMessage.create(f.independent.id, MessageRole.USER, "Independent cold-recovery message"))
+        val sent = receiver.commit(receiver.inspect().review(setOf(independent)))
+        f.target.send(receiver, sent)
+        val incoming = requireNotNull(f.source.scan(origin).plan)
+        assertEquals(setOf(independent), incoming.advances.keys)
+        assertEquals(previous, origin.inspect().nativeState.units.getValue(held))
+        var writes = 0
+        f.source.hook = { stage -> if (stage == "NATIVE_DATA_APPLIED") {
+            writes++
+            if (writes == 1) error("SYNTHETIC_AFTER_NATIVE_APPLIED_BEFORE_RECEIPT")
+        } }
+        assertEquals("SYNTHETIC_AFTER_NATIVE_APPLIED_BEFORE_RECEIPT", assertFailsWith<IllegalStateException> {
+            origin.apply(incoming)
+        }.message)
+        assertEquals(1, writes)
+        assertTrue(f.source.workspace.applied(incoming.plan.transaction))
+        assertEquals(message.content, ChatRepository(JsonFileStorage(f.source.data)).getMessages(f.independent.id).single { it.id == message.id }.content)
+        val cold = f.source.open(workspaceOwner = f.source.openWorkspace())
+        val recovered = cold.inspect()
+        assertEquals(1, writes, "Cold recovery must not apply data a second time")
+        assertEquals(previous, recovered.nativeState.units.getValue(held))
+        assertEquals(setOf(sent.entry.version.reference()), recovered.nativeState.units.getValue(independent).frontiers)
+        assertEquals(LanSyncLocalCapture.MEMORY_WAITING, recovered.plan!!.units.getValue(held).code)
+        assertTrue(recovered.plan!!.advances.isEmpty())
+        before.forEach { (name, bytes) -> assertContentEquals(bytes, Files.readAllBytes(f.source.data.resolve(name))) }
+        assertEquals(0, f.aiCalls.get())
     }
 
     @Test fun activeMemoryAndPendingRepositoryJournalRemainHardRefusals(): Unit = fixture { f ->

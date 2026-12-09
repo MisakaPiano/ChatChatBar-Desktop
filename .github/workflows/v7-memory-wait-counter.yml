@@ -35,10 +35,10 @@ jobs:
           PY
           test -z "$(git status --porcelain)"
           git rev-parse HEAD > "$RUNNER_TEMP/memory-wait/source.txt"
-      - name: Execute six exact affected cases with original XML
+      - name: Execute the additional waiting-unit cold receipt case only
         run: |
           set +e
-          (cd app && bash ./gradlew :sharedCore:test --tests 'com.example.chatbar.domain.lanSync.LanSyncMemoryNetworkWaitTest' --tests 'com.example.chatbar.domain.lanSync.LanSyncGroupNodeTest.aDanglingLocalFormatPreservesItsUnitWhileOtherSignedConversationsSendAndReceive' --tests 'com.example.chatbar.domain.lanSync.LanSyncGroupNodeTest.aTruncatedOwnedPngRetainsItsOriginalRecordWithoutBlockingAnIndependentPublish' --tests 'com.example.chatbar.domain.lanSync.LanSyncGroupNodeTest.signedConversationDeletionRetriesOnlyRepositoryReloadAcrossColdOpenAndSourceOnlyShutdown' '-Pkotlin.daemon.jvmargs=-Xmx3g' --no-daemon --max-workers=1 --no-parallel --no-build-cache --console=plain --stacktrace) > "$RUNNER_TEMP/memory-wait/console.log" 2>&1
+          (cd app && bash ./gradlew :sharedCore:test --tests 'com.example.chatbar.domain.lanSync.LanSyncMemoryNetworkWaitTest.aPublishedWaitingUnitRetainsItsFrontierWhileAnAppliedIndependentWriteRecoversAfterColdOpen' '-Pkotlin.daemon.jvmargs=-Xmx3g' --no-daemon --max-workers=1 --no-parallel --no-build-cache --console=plain --stacktrace) > "$RUNNER_TEMP/memory-wait/console.log" 2>&1
           TEST_EXIT=$?
           export TEST_EXIT
           set -e
@@ -49,13 +49,7 @@ jobs:
           files=list(pathlib.Path('app/sharedCore/build/test-results/test').glob('TEST-*.xml'))
           assert files, 'NO_ACTUAL_JUNIT_RESULTS'
           cases=[c for f in files for c in ET.parse(f).getroot().iter('testcase')]
-          expected={
-           'LanSyncMemoryNetworkWaitTest.aNetworkWaitingProducerDoesNotBlockSignedIndependentSendAndReceive',
-           'LanSyncMemoryNetworkWaitTest.waitingEnrollmentRetainsTheUnitAndCannotBypassStrictWireOrExplicitChoices',
-           'LanSyncMemoryNetworkWaitTest.activeMemoryAndPendingRepositoryJournalRemainHardRefusals',
-           'LanSyncGroupNodeTest.aDanglingLocalFormatPreservesItsUnitWhileOtherSignedConversationsSendAndReceive',
-           'LanSyncGroupNodeTest.aTruncatedOwnedPngRetainsItsOriginalRecordWithoutBlockingAnIndependentPublish',
-           'LanSyncGroupNodeTest.signedConversationDeletionRetriesOnlyRepositoryReloadAcrossColdOpenAndSourceOnlyShutdown'}
+          expected={'LanSyncMemoryNetworkWaitTest.aPublishedWaitingUnitRetainsItsFrontierWhileAnAppliedIndependentWriteRecoversAfterColdOpen'}
           actual={c.attrib['classname'].rsplit('.',1)[-1]+'.'+c.attrib['name'] for c in cases}
           assert actual == expected and len(cases)==len(expected), (actual,expected)
           assert int(os.environ['TEST_EXIT'])==0, 'ACTUAL_TEST_TASK_FAILED'
@@ -69,7 +63,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: memory-wait-targeted-repair-${{ github.run_id }}
+          name: memory-wait-cold-receipt-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/memory-wait/
             app/sharedCore/build/test-results/test/TEST-*.xml
