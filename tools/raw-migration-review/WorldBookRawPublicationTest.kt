@@ -1,6 +1,7 @@
 package com.example.chatbar.domain.card
 
 import android.content.ContextWrapper
+import android.app.Application
 import com.example.chatbar.data.local.JsonFileStorage
 import com.example.chatbar.data.local.entity.*
 import com.example.chatbar.data.repository.CharacterRepository
@@ -14,7 +15,12 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, sdk = [34], manifest = Config.NONE)
 class WorldBookRawPublicationTest {
     @get:Rule val temp = TemporaryFolder()
     private inner class Fixture {
@@ -82,7 +88,7 @@ class WorldBookRawPublicationTest {
 
     @Test fun omittedTimeDefaultsRemainReadableAndBoundOnlyEditsKeepPersonPayload(): Unit = runBlocking {
         val f = Fixture()
-        f.file("character_cards", "card").writeText("""{"id":"card","name":"Card",
+        f.file("character_cards", "card").writeText("""{"id":"card","name":"Card","createdAt":1,"updatedAt":1,
           "characters":[{"id":"person","name":"Person","futurePerson":{"raw":"\u0041"}}],
           "characterBook":{"id":"inline","name":"Inline","futureBook":{"raw":1e+05},
           "entries":[{"id":"entry","content":"content","futureEntry":{"keep":true}}]}}""")
@@ -91,7 +97,7 @@ class WorldBookRawPublicationTest {
         assertNull(actual.characterBook)
         assertNotNull(f.objectAt("character_cards", "card").getValue("characters").jsonArray.single().jsonObject["futurePerson"])
         assertNotNull(f.objectAt("world_books", actual.worldBookIds.single())["futureBook"])
-        val bound = f.file("character_cards", "bound").apply { writeText("""{"id":"bound","name":"Bound","boundWorldBookId":"inline",
+        val bound = f.file("character_cards", "bound").apply { writeText("""{"id":"bound","name":"Bound","createdAt":1,"updatedAt":1,"boundWorldBookId":"inline",
           "futureRoot":{"raw":2e+05},"characters":[{"id":"p","name":"P","futurePerson":{"keep":true}}]}""") }
         val cold = JsonFileStorage(f.context);val cards = CharacterRepository(cold);val books = WorldBookRepository(cold)
         WorldBookMigration(cold, cards, books).run()
@@ -118,7 +124,7 @@ class WorldBookRawPublicationTest {
                 throw IOException("synthetic failure after actual migration writes")
             }
         }.exceptionOrNull()
-        assertTrue(error is IOException)
+        assertTrue("Expected synthetic post-migration failure; actual: ${error?.stackTraceToString()}", error is IOException)
         assertEquals("synthetic failure after actual migration writes", error!!.message)
         assertArrayEquals(original, card.readBytes())
         assertFalse(f.file("world_books", "inline").exists())

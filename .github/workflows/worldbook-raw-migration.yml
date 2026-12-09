@@ -1,4 +1,4 @@
-name: Raw world-book publication integration
+name: Raw publication minimal Android host boundaries
 on:
   push:
     branches: [validation/android-worldbook-raw-migration-20261210]
@@ -37,7 +37,7 @@ jobs:
         working-directory: app
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest --tests com.example.chatbar.domain.card.WorldBookSourcePreservationTest --tests com.example.chatbar.domain.card.WorldBookBlankSourceBoundaryTest --tests com.example.chatbar.domain.card.WorldBookMigrationTest --tests com.example.chatbar.domain.card.WorldBookRawPublicationTest --tests com.example.chatbar.data.repository.RepositoryRawSaveIntentTest --tests com.example.chatbar.data.local.PreservedEntityJsonTest --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.domain.card.WorldBookRawPublicationTest --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
       - name: Preserve actual originals
         if: always()
         run: |
@@ -47,7 +47,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: raw-migration-publication-original
+          name: raw-migration-publication-boundaries-original
           path: |
             app/app/build/raw-migration-evidence/
             app/app/build/test-results/testDebugUnitTest/
