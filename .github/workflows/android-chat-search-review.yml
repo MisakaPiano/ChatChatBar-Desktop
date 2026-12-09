@@ -5,7 +5,20 @@ on:
 permissions:
   contents: read
 jobs:
-  baseline:
+  scoped:
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - label: fixed
+            product: fab26df6e1fdc1fb673606f5aae0dc9cf895d1dd
+            tests: '--tests com.example.chatbar.domain.chat.ChatBodySearchTest --tests com.example.chatbar.domain.chat.ChatSearchOperationTest --tests com.example.chatbar.domain.chat.ChatScrollPositionPolicyTest --tests com.example.chatbar.data.repository.ChatRepositoryTest --tests com.example.chatbar.domain.chat.ChatSearchReviewScopeTest --tests com.example.chatbar.validation.ChatSearchReviewHostUiTest.staleHomeResultRestoresSavedViewportAndDisposalDoesNotReplaceIt --tests com.example.chatbar.validation.ChatSearchReviewHostUiTest.leavingPendingHomeJumpKeepsDurableViewport --tests com.example.chatbar.validation.ChatSearchReviewHostUiTest.homeMagnifierFindsOldBodyAndRoutesIntoTheActualChatScreen --tests com.example.chatbar.validation.ChatSearchReviewHostUiTest.inChatMagnifierScopesSearchAndCanLocateTheSameResultAgain --tests com.example.chatbar.validation.ChatSearchReviewHostUiTest.targetDeletedAfterWindowLoadBeforeLayoutDoesNotHangOrLoseDraft --tests com.example.chatbar.validation.ChatSearchReviewHostUiTest.layoutTimeoutRestoresPreSearchViewportAndPreservesFiles --tests com.example.chatbar.validation.ChatSearchReviewHostUiTest.inFlightStreamCancellationRestoresExactViewportCaptureAndAutomaticPaging --tests com.example.chatbar.validation.ChatSearchReviewHostUiTest.overlappingJumpsWithStreamingAndInsetsKeepNewTargetAndResumePaging --tests com.example.chatbar.validation.ChatSearchReviewHostUiTest.imeFrameAlreadyWaitingCannotStealSearchAndNormalFollowingStillWorks'
+            old: false
+          - label: baseline-timeout
+            product: e11d8eb078a745e85a428dc342e991b0f967066e
+            tests: '--tests com.example.chatbar.validation.ChatSearchReviewHostUiTest.layoutTimeoutRestoresPreSearchViewportAndPreservesFiles'
+            old: true
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
@@ -17,11 +30,11 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/review-harness"
           cp tools/chat-search-review/* "$RUNNER_TEMP/review-harness/"
-          git fetch --no-tags --depth=1 origin e11d8eb078a745e85a428dc342e991b0f967066e
-          git checkout --detach e11d8eb078a745e85a428dc342e991b0f967066e
+          git fetch --no-tags --depth=1 origin ${{ matrix.product }}
+          git checkout --detach ${{ matrix.product }}
           mkdir -p tools/chat-search-review
           cp "$RUNNER_TEMP/review-harness/"* tools/chat-search-review/
-          python3 tools/chat-search-review/prepare-review.py e11d8eb078a745e85a428dc342e991b0f967066e
+          python3 tools/chat-search-review/prepare-review.py ${{ matrix.product }}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -33,14 +46,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: false
-      - name: Actual old product counterexamples and normal controls
+      - name: Actual exact-product tests
         id: regression
-        continue-on-error: true
+        continue-on-error: ${{ matrix.old }}
         working-directory: app
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.validation.ChatSearchReviewHostUiTest.staleHomeResultRestoresSavedViewportAndDisposalDoesNotReplaceIt --tests com.example.chatbar.validation.ChatSearchReviewHostUiTest.leavingPendingHomeJumpKeepsDurableViewport --tests com.example.chatbar.validation.ChatSearchReviewHostUiTest.homeMagnifierFindsOldBodyAndRoutesIntoTheActualChatScreen --tests com.example.chatbar.validation.ChatSearchReviewHostUiTest.inChatMagnifierScopesSearchAndCanLocateTheSameResultAgain --tests com.example.chatbar.validation.ChatSearchReviewHostUiTest.targetDeletedAfterWindowLoadBeforeLayoutDoesNotHangOrLoseDraft --tests com.example.chatbar.validation.ChatSearchReviewHostUiTest.layoutTimeoutRestoresPreSearchViewportAndPreservesFiles --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
-      - name: Record exact source and retain all actual failures
+          ./gradlew :app:testDebugUnitTest ${{ matrix.tests }} --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+      - name: Capture actual source and test outcome
         if: always()
         run: |
           mkdir -p app/app/build/search-ui-evidence
@@ -50,7 +63,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: search-review-baseline-ui-original
+          name: search-review-${{ matrix.label }}-original
           path: |
             app/app/build/search-ui-evidence/
             app/app/build/test-results/testDebugUnitTest/

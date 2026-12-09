@@ -312,7 +312,7 @@ class ChatSearchReviewHostUiTest {
                 val trace = continuationTrace(continuation)
                 if (removeUntilReleased) note("frame-registration-probe; continuation=${continuation.javaClass.name}; trace=$trace")
                 // Fixed e11 production line1112 is the IME effect's withFrameNanos.
-                if (trace.any { it.fileName == "ChatScreen.kt" && it.lineNumber == 1112 }) {
+                if (trace.any { it.fileName == "ChatScreen.kt" && it.lineNumber == System.getProperty("reviewImeLine", "1112").toInt() }) {
                     if (removeUntilReleased) {
                         // Use the queue's real dispatch operation so its version/count and
                         // cancellation bookkeeping remain valid. Hold only this original
@@ -702,8 +702,13 @@ class ChatSearchReviewHostUiTest {
         try {
             select(ancient)
             awaitVm { activeMutationJob(mutator)?.isActive == true }
+            val timedScroll = requireNotNull(activeMutationJob(mutator))
             note("stage=actual-search-scroll-waiting; advancing-existing-Main-timeout")
             rule.runOnUiThread { Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(5100)) }
+            // The production dispatcher may use a real delay source. Do not release
+            // the real scroll mutex before the original timed operation is cancelled.
+            awaitVm { timedScroll.isCancelled }
+            note("stage=original-search-scroll-cancelled-by-existing-timeout")
         } finally { gate.unlock() }
         rule.waitForIdle()
         awaitVm { ShadowToast.getTextOfLatestToast()?.toString()?.contains("布局尚未就绪") == true }
