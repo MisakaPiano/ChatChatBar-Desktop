@@ -1,4 +1,4 @@
-name: Actual world-book duplicate raw reproduction
+name: Actual world-book duplicate representation preservation
 on:
   push:
     branches: [validation/android-worldbook-duplicate-raw-20261210]
@@ -16,11 +16,11 @@ jobs:
       - name: Freeze tests then checkout authoritative main
         run: |
           cp -R tools/worldbook-duplicate "$RUNNER_TEMP/worldbook-duplicate"
-          git fetch --no-tags --depth=1 origin 1848abb7596cc1cfd31010334b8b274da0859d13
-          git checkout --detach 1848abb7596cc1cfd31010334b8b274da0859d13
+          git fetch --no-tags --depth=1 origin de70b875371f5c1416f2f9ede907444b41735ff0
+          git checkout --detach de70b875371f5c1416f2f9ede907444b41735ff0
           mkdir -p tools
           cp -R "$RUNNER_TEMP/worldbook-duplicate" tools/
-          python3 tools/worldbook-duplicate/prepare-duplicate.py
+          python3 tools/worldbook-duplicate/prepare-copy-fixed.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -36,7 +36,7 @@ jobs:
         working-directory: app
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.domain.card.WorldBookDuplicateRawTest --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.domain.card.WorldBookDuplicateRawTest --tests com.example.chatbar.domain.card.WorldBookCopyPublicationTest --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
       - name: Preserve actual originals
         if: always()
         run: |
@@ -46,7 +46,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: worldbook-duplicate-old-original
+          name: worldbook-duplicate-fixed-original
           path: |
             app/app/build/duplicate-raw-evidence/
             app/app/build/test-results/testDebugUnitTest/
