@@ -74,7 +74,7 @@ object LanSyncGroupResolution {
         require(operation.matches(Regex("[a-f0-9-]{36}")) && UUID.fromString(operation).toString() == operation) { "SYNC_GROUP_RESOLUTION_OPERATION" }
         require(!reconciled.trustBlocked && reconciled.ledgerCheckpoint == native.checkpoint && reconciled.history?.heads() == native.heads) { "SYNC_GROUP_RESOLUTION_VIEW" }
         require(current.snapshot == native.before && current.sourceFiles == native.sourceFiles && current.snapshot.hashes() == native.expected) { "SYNC_GROUP_RESOLUTION_SOURCE" }
-        val before = freezeSnapshot(current.snapshot); before.validate(); LanSyncScope.validateGraph(before, allowLocalMissingImages = true)
+        val before = freezeSnapshot(current.snapshot); before.validate(); LanSyncMissingFormat.validateLocal(before)
         val history = requireNotNull(reconciled.history).snapshot(); evidence.requireView(history, native.checkpoint)
         val facts = history.admittedVersions().associateBy { it.reference() }; val local = before.units()
         val verifiedResources = hashSetOf<Pair<Path, SyncPlaintextIdentity>>()
@@ -220,7 +220,8 @@ object LanSyncGroupResolution {
         }
         val references = LanSyncScope.referencedResources(records)
         val target = freezeSnapshot(before.copy(records = records.sortedBy { it.key }, resources = resources.filterKeys(references::contains)))
-        target.validate(); LanSyncScope.validateGraph(target, allowLocalMissingImages = true)
+        LanSyncMissingFormat.requireRetained(before, target)
+        target.validate(); LanSyncMissingFormat.validateLocal(target)
         LanSyncMissingImage.requireRetained(before, target)
         val targetUnits = target.units()
         // Include same-value resolutions and copied units; held originals can never be claimed here.

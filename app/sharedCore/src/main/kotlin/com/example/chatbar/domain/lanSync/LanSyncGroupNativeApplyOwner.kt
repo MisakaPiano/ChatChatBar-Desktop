@@ -274,7 +274,10 @@ class LanSyncGroupNativeApplyOwner(private val root: Path, private val workspace
             acceptPreviousWholeDocumentBudget = true)) { "SYNC_GROUP_NATIVE_PAYLOAD_MISSING" }
         require(payload.plan.transaction == intent.transaction && payload.plan.snapshot.deviceId == actor.fingerprint && (payload.advances.isNotEmpty() || payload.sourceOperation != null) &&
             payload.rawSource.matches(Regex("[a-f0-9]{64}")) && payload.appliedBefore.matches(Regex("[a-f0-9]{64}"))) { "SYNC_GROUP_NATIVE_PAYLOAD_CHANGED" }
-        payload.plan.snapshot.validate(); LanSyncScope.validateGraph(payload.plan.snapshot, allowLocalMissingImages = true)
+        payload.plan.snapshot.validate(); LanSyncMissingFormat.validateLocal(payload.plan.snapshot)
+        val missingFormats = LanSyncMissingFormat.units(payload.plan.snapshot)
+        require(payload.advances.keys.intersect(missingFormats).isEmpty() &&
+            payload.sourceVersion?.changes?.keys.orEmpty().intersect(missingFormats).isEmpty()) { LanSyncMissingFormat.CODE }
         val missingImages = LanSyncMissingImage.units(payload.plan.snapshot)
         require(payload.advances.keys.intersect(missingImages).isEmpty() &&
             payload.sourceVersion?.changes?.keys.orEmpty().intersect(missingImages).isEmpty()) { LanSyncMissingImage.CODE }

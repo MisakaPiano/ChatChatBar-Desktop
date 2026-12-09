@@ -73,6 +73,10 @@ class LanSyncGroupSourceWriter(private val root: Path, private val workspace: La
         require(nativeState().units.filterKeys(selected::contains) == native.appliedBefore.filterKeys(selected::contains)) { "SYNC_GROUP_SOURCE_CONTROL_CHANGED" }
         workspace.captureGroup(identity.fingerprint, projection).use { capture ->
             require(capture.sourceFiles == native.sourceFiles && capture.snapshot.hashes() == native.expected) { "SYNC_GROUP_SOURCE_CHANGED" }
+            val missingFormats = LanSyncMissingFormat.units(capture.snapshot)
+            require(selected.none { unit -> native.components.getValue(unit).any(missingFormats::contains) }) {
+                LanSyncMissingFormat.CODE
+            }
             require(selected.none { unit -> native.components.getValue(unit).any(capture.blockedResourceUnits::contains) }) {
                 "SYNC_GROUP_LOCAL_RESOURCE_BLOCKED"
             }

@@ -9,7 +9,8 @@ import kotlinx.coroutines.flow.asStateFlow
 /**
  * 格式卡片仓库
  */
-class FormatCardRepository(private val storage: JsonFileStorage) {
+class FormatCardRepository(private val storage: JsonFileStorage,
+    private val sessionInventory: JsonFileStorage = storage) {
 
     companion object {
         private const val ENTITY_TYPE = "format_cards"
@@ -80,7 +81,12 @@ class FormatCardRepository(private val storage: JsonFileStorage) {
     suspend fun readDurable(id: String): JsonFileStorage.EntityReadResult<FormatCard> =
         storage.readEntityStrict(ENTITY_TYPE, id, FormatCard.serializer())
 
-    suspend fun delete(id: String) {
+    class InUseException : IllegalStateException("格式卡仍被会话使用。请先在相关会话设置中更换或取消指定，再删除。")
+
+    suspend fun delete(id: String) = storage.withNormalOperation {
+        sessionInventory.visitEntitiesStrict("chat_sessions", com.example.chatbar.data.local.entity.ChatSession.serializer()) { _, session ->
+            if (session.formatCardId == id) throw InUseException()
+        }
         storage.deleteEntity<FormatCard>(ENTITY_TYPE, id)
         refreshCache()
     }

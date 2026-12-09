@@ -137,6 +137,49 @@ class LanSyncGroupNodeTest {
         before.forEach { (name, bytes) -> assertContentEquals(bytes, after.getValue(name), name) }
     }
 
+    @Test fun aDanglingLocalFormatPreservesItsUnitWhileOtherSignedConversationsSendAndReceive() = withGroup { group ->
+        val source = group.End(0); val target = group.End(1)
+        val storage = JsonFileStorage(source.data)
+        val repository = ChatRepository(storage)
+        val held = ChatSession("held", "card", "Retained local conversation", formatCardId = "lost", createdAt = 1, updatedAt = 1)
+        val independent = held.copy(id = "independent", title = "Independent conversation", formatCardId = null)
+        repository.createSession(held); repository.createSession(independent)
+        val heldMessage = repository.addMessage(ChatMessage.create(held.id, MessageRole.USER, "Retained original text"))
+        val original = retainedFiles(source.data)
+        val origin = source.enroll(); val receiver = target.enroll()
+        val view = origin.inspect()
+        val plan = requireNotNull(view.plan)
+        assertEquals(LanSyncGroupNativeStage.LOCAL_RESOURCE_BLOCKED, plan.units.getValue("conversation/held").stage)
+        assertEquals(LanSyncMissingFormat.CODE, plan.units.getValue("conversation/held").code)
+        assertNotNull(LanSyncGroupDisplay.missingLocalImageNotice(LanSyncMissingFormat.CODE))
+        assertFailsWith<IllegalArgumentException> { origin.commit(view.review(setOf("conversation/held"))) }
+        source.send(origin, origin.commit(origin.inspect().review(setOf("conversation/independent"))))
+        receiver.apply(requireNotNull(target.scan(receiver).plan))
+        assertNull(ChatRepository(JsonFileStorage(target.data)).getSession(held.id))
+        val targetRepo = ChatRepository(JsonFileStorage(target.data))
+        val reply = targetRepo.addMessage(ChatMessage.create(independent.id, MessageRole.USER, "Signed incoming independent text"))
+        target.send(receiver, receiver.commit(receiver.inspect().review(setOf("conversation/independent"))))
+        val incoming = requireNotNull(source.scan(origin).plan)
+        assertEquals(setOf("conversation/independent"), incoming.advances.keys)
+        origin.apply(incoming)
+        val reloaded = ChatRepository(JsonFileStorage(source.data))
+        assertEquals(reply.content, reloaded.getMessages(independent.id).single().content)
+        assertEquals(heldMessage.content, reloaded.getMessages(held.id).single().content)
+        original.filterKeys { it.contains("held") }.forEach { (name, bytes) ->
+            assertContentEquals(bytes, Files.readAllBytes(source.data.resolve(name)))
+        }
+        val cold = source.open()
+        assertEquals(LanSyncMissingFormat.CODE, cold.inspect().plan!!.units.getValue("conversation/held").code)
+        val format = FormatCard("restored", "Explicit replacement", "Synthetic template", createdAt = 1)
+        com.example.chatbar.data.repository.FormatCardRepository(storage).save(format)
+        repository.saveSessionSettingsDraft(held, held.copy(formatCardId = format.id))
+        val repaired = cold.inspect()
+        assertEquals(LanSyncGroupNativeStage.LOCAL_PROPOSAL, repaired.plan!!.units.getValue("conversation/held").stage)
+        source.send(cold, cold.commit(repaired.review(setOf("format_cards/restored", "conversation/held"))))
+        receiver.apply(requireNotNull(target.scan(receiver).plan))
+        assertEquals(heldMessage.content, ChatRepository(JsonFileStorage(target.data)).getMessages(held.id).single().content)
+    }
+
     @Test fun unchangedSharedFormatLeavesIndependentConversationReceiptsAndSendsUnblocked() = withGroup { group ->
         val source = group.End(0); val target = group.End(1)
         val origin = source.enroll(); val receiver = target.enroll()

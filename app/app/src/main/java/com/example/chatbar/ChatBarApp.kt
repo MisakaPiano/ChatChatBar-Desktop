@@ -241,7 +241,9 @@ class ChatBarApp : Application() {
         characterRepository = CharacterRepository(jsonFileStorage)
         chatRepository = ChatRepository(jsonFileStorage)
         modelRepository = ModelRepository(jsonFileStorage)
-        formatCardRepository = FormatCardRepository(jsonFileStorage)
+        // Strict inventory follows the established private root, without traversing Android's /data/user/0 alias.
+        formatCardRepository = FormatCardRepository(jsonFileStorage,
+            JsonFileStorage(filesDir.canonicalFile.toPath(), lanSyncOwner.gate))
         saveSlotPackageStorage = SaveSlotPackageStorage(this)
         saveSlotRepository = SaveSlotRepository(jsonFileStorage, saveSlotPackageStorage)
         settingsRepository = SettingsRepository(jsonFileStorage)

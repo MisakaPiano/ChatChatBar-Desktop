@@ -110,7 +110,8 @@ object LanSyncScope {
 
     fun validateGraph(snapshot: LanSyncSnapshot) = validateGraph(snapshot, allowLocalMissingImages = false)
 
-    internal fun validateGraph(snapshot: LanSyncSnapshot, allowLocalMissingImages: Boolean) {
+    internal fun validateGraph(snapshot: LanSyncSnapshot, allowLocalMissingImages: Boolean,
+        retainedMissingFormats: Map<String, String> = emptyMap()) {
         snapshot.records.forEach(::validateRecord)
         LanSyncStudioCurrent.validateGraph(snapshot.records)
         require(snapshot.records.none { it.type == "format_cards" && it.body["isDefault"] != JsonPrimitive(false) }) { "SYNC_DEVICE_DEFAULT_ON_WIRE" }
@@ -124,7 +125,7 @@ object LanSyncScope {
             if (record.type == "chat_sessions") {
                 // Existing archived conversations deliberately retain a missing card identity.
                 require(!record.text("characterCardId").isNullOrBlank()) { "SYNC_MISSING_CHARACTER_ID" }
-                record.text("formatCardId")?.let { require(it in ids["format_cards"].orEmpty()) { "SYNC_MISSING_FORMAT" } }
+                record.text("formatCardId")?.let { require(it in ids["format_cards"].orEmpty() || retainedMissingFormats[record.key] == it) { "SYNC_MISSING_FORMAT" } }
             }
             if (record.type == "generated_voice_messages") {
                 val message = requireNotNull(messages[record.text("messageId")]) { "SYNC_ORPHAN_VOICE" }

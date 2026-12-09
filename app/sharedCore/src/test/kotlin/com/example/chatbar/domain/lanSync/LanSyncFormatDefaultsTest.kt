@@ -9,6 +9,68 @@ import java.util.UUID
 import kotlin.test.*
 
 class LanSyncFormatDefaultsTest {
+    @Test fun deletingAnInUseFormatKeepsTheCardAndThePersistedSession(): Unit = runBlocking {
+        val root = Files.createTempDirectory("synthetic-used-format-").toRealPath()
+        try {
+            val storage = JsonFileStorage(root)
+            val formats = FormatCardRepository(storage, JsonFileStorage(root.toFile().canonicalFile.toPath()))
+            val card = FormatCard("format", "Synthetic format", "Synthetic template", createdAt = 1)
+            val session = com.example.chatbar.data.local.entity.ChatSession("session", "character", "Synthetic conversation",
+                formatCardId = card.id, createdAt = 1, updatedAt = 1)
+            formats.save(card)
+            storage.saveEntity("chat_sessions", session.id, session, com.example.chatbar.data.local.entity.ChatSession.serializer())
+            val original = Files.readAllBytes(root.resolve("entities/chat_sessions/session.json"))
+            assertFailsWith<IllegalStateException> { formats.delete(card.id) }
+            assertEquals(card, FormatCardRepository(JsonFileStorage(root)).getById(card.id))
+            assertContentEquals(original, Files.readAllBytes(root.resolve("entities/chat_sessions/session.json")))
+            LanSyncWorkspace(root, Files.createDirectory(root.resolve("sync")), root::resolve).captureGroup("local").close()
+            val sessions = com.example.chatbar.data.repository.ChatRepository(storage)
+            sessions.saveSessionSettingsDraft(session, session.copy(formatCardId = null))
+            formats.delete(card.id)
+            assertNull(FormatCardRepository(JsonFileStorage(root)).getById(card.id))
+            assertNotNull(sessions.getSession(session.id))
+        } finally { check(root.toFile().deleteRecursively()) }
+    }
+
+    @Test fun oldDanglingFormatKeepsItsConversationWhileIndependentCaptureAndEnrollmentContinue() = runBlocking {
+        val root = Files.createTempDirectory("synthetic-missing-format-").toRealPath()
+        try {
+            val storage = JsonFileStorage(root)
+            val session = com.example.chatbar.data.local.entity.ChatSession("session", "character", "Synthetic old conversation",
+                formatCardId = "missing", createdAt = 1, updatedAt = 1)
+            storage.saveEntity("chat_sessions", session.id, session, com.example.chatbar.data.local.entity.ChatSession.serializer())
+            val independent = session.copy(id = "independent", formatCardId = null)
+            storage.saveEntity("chat_sessions", independent.id, independent, com.example.chatbar.data.local.entity.ChatSession.serializer())
+            val original = Files.readAllBytes(root.resolve("entities/chat_sessions/session.json"))
+            val workspace = LanSyncWorkspace(root, Files.createDirectory(root.resolve("sync")), root::resolve)
+            assertEquals("SYNC_MISSING_FORMAT", assertFailsWith<IllegalArgumentException> { workspace.capture("local").close() }.message)
+            workspace.captureGroup("local").use { capture ->
+                assertEquals(setOf("conversation/session"), capture.blockedResourceUnits)
+                assertEquals("missing", capture.snapshot.records.single { it.key == "chat_sessions/session" }.text("formatCardId"))
+                val codec = LanSyncGroupUnitCodec(Files.createDirectory(root.resolve("codec")), capture.snapshot.coveredTypes)
+                codec.prepare(capture, "conversation/independent")
+                assertFailsWith<IllegalArgumentException> { codec.prepare(capture, "conversation/session") }
+                val changed = capture.snapshot.copy(records = capture.snapshot.records.map { record ->
+                    if (record.key == "chat_sessions/session") record.copy(body = kotlinx.serialization.json.JsonObject(record.body +
+                        ("title" to kotlinx.serialization.json.JsonPrimitive("Unapproved overwrite")))) else record
+                })
+                assertFailsWith<IllegalArgumentException> {
+                    workspace.apply(LanSyncPlan(UUID.randomUUID().toString(), changed, emptyMap()),
+                        capture.snapshot.hashes(), "local", emptyMap(), isolateLocalImages = true)
+                }
+                val newlyDangling = capture.snapshot.copy(records = capture.snapshot.records.map { record ->
+                    if (record.key == "chat_sessions/independent") record.copy(body = kotlinx.serialization.json.JsonObject(record.body +
+                        ("formatCardId" to kotlinx.serialization.json.JsonPrimitive("another-missing")))) else record
+                })
+                assertFailsWith<IllegalArgumentException> {
+                    workspace.apply(LanSyncPlan(UUID.randomUUID().toString(), newlyDangling, emptyMap()),
+                        capture.snapshot.hashes(), "local", emptyMap(), isolateLocalImages = true)
+                }
+            }
+            assertContentEquals(original, Files.readAllBytes(root.resolve("entities/chat_sessions/session.json")))
+        } finally { check(root.toFile().deleteRecursively()) }
+    }
+
     @Test fun actualRepositoriesKeepDifferentLocalDefaultsAndAlignSharedPresetAcrossColdReopen() = runBlocking {
         val a = Files.createTempDirectory("lan-format-a-").toRealPath(); val b = Files.createTempDirectory("lan-format-b-").toRealPath()
         val repoA = FormatCardRepository(JsonFileStorage(a)); val repoB = FormatCardRepository(JsonFileStorage(b))

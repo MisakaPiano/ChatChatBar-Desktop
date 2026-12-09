@@ -363,7 +363,7 @@ class LanSyncGroupCoordinator(private val hasExistingEvidence: () -> Boolean,
             "SYNC_GROUP_INVITE_EXPIRED_OR_CHANGED" -> "邀请已过期或设备组已更新。请重新生成邀请。"
             "SYNC_GROUP_INVITE_PUBLISHED_HISTORY_UNAVAILABLE" -> "暂时无法校验已发布的设备组历史。请重新检查同步。"
             "SYNC_GROUP_LOCAL_RESOURCE_BLOCKED" -> "本机会话有无法读取或处理的图片。其他会话仍可同步。补回可读的原图，或保留原件并换用兼容副本。"
-            LanSyncMissingImage.CODE -> LanSyncGroupDisplay.missingLocalImageNotice(code)
+            LanSyncMissingImage.CODE, LanSyncMissingFormat.CODE -> LanSyncGroupDisplay.missingLocalImageNotice(code)
             "SYNC_GROUP_BOOTSTRAP_LEDGER_CONFLICT" -> joiningLedgerConflictText
             "SYNC_GROUP_MEMBERSHIP_CONFLICT" -> "成员变更冲突。签名分支和本机资料已保留。"
             "SYNC_GROUP_MEMBERSHIP_RECOVERY_REVIEW_CHANGED" -> "已验证的分支或待处理文件发生变化，请重新核对。"

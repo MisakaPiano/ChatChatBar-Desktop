@@ -569,7 +569,9 @@ fun ManageScreen(
                 CbButton("删除", {
                     when (target) {
                         is DeleteTarget.Character -> viewModel.deleteCharacterCard(target.id)
-                        is DeleteTarget.Format -> viewModel.deleteFormatCard(target.id)
+                        is DeleteTarget.Format -> viewModel.deleteFormatCard(target.id) { error ->
+                            Toast.makeText(context, error, Toast.LENGTH_LONG).show()
+                        }
                         is DeleteTarget.World -> viewModel.deleteWorldBook(target.id) { error ->
                             if (error != null) message = error
                         }

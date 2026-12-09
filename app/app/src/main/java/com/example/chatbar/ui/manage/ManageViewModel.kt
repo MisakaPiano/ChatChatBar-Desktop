@@ -406,9 +406,15 @@ class ManageViewModel : ViewModel() {
         characterTransfers.exportPng(id, options)
 
     // ===== 格式卡 CRUD =====
-    fun deleteFormatCard(id: String) {
+    fun deleteFormatCard(id: String, onError: (String) -> Unit) {
         viewModelScope.launch {
-            formatCardRepository.delete(id)
+            try { formatCardRepository.delete(id) }
+            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (failure: com.example.chatbar.data.repository.FormatCardRepository.InUseException) {
+                onError(requireNotNull(failure.message))
+            } catch (_: Exception) {
+                onError("未能确认格式卡已删除。请检查本机资料后重试，原会话未改动。")
+            }
         }
     }
 

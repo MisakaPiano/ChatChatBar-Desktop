@@ -73,7 +73,11 @@ class LanSyncWorkspace(val dataRoot: Path, private val stateRoot: Path,
     fun protectBeforeApply(plan: LanSyncPlan, expected: Map<String, String>, deviceId: String,
         projection: LanSyncProjection = LanSyncProjection(), isolateLocalImages: Boolean = false): LanSyncRecoveryEntry? =
         capture(deviceId, projection, isolateLocalImages).use { current ->
-        plan.snapshot.validate(); LanSyncScope.validateGraph(plan.snapshot, allowLocalMissingImages = isolateLocalImages)
+        plan.snapshot.validate()
+        if (isolateLocalImages) {
+            LanSyncMissingFormat.requireRetained(current.snapshot, plan.snapshot)
+            LanSyncMissingFormat.validateLocal(plan.snapshot)
+        } else LanSyncScope.validateGraph(plan.snapshot)
         require(current.snapshot.hashes() == expected) { "SYNC_LOCAL_CHANGED_REVIEW_AGAIN" }
         requireRetainedUnits(current, plan.snapshot, isolateLocalImages)
         recovery.protect(dataRoot, current, plan, projection)
@@ -301,10 +305,13 @@ class LanSyncWorkspace(val dataRoot: Path, private val stateRoot: Path,
         }
         val projected = projection.rewrite(records)
         val snapshot = LanSyncSnapshot(deviceId = deviceId, records = projected, resources = resources, excludedTypes = excluded)
-        snapshot.validate(); LanSyncScope.validateGraph(snapshot, allowLocalMissingImages = isolateLocalImages)
-        val blockedUnits = if (blockedRecords.isEmpty()) emptySet() else {
+        snapshot.validate()
+        if (isolateLocalImages) LanSyncMissingFormat.validateLocal(snapshot) else LanSyncScope.validateGraph(snapshot)
+        val blockedUnits = if (blockedRecords.isEmpty()) {
+            if (isolateLocalImages) LanSyncMissingFormat.units(snapshot) else emptySet()
+        } else {
             val projectedKeys = records.indices.mapNotNull { index -> projected[index].key.takeIf { records[index].key in blockedRecords } }.toSet()
-            snapshot.units().filterValues { unit -> unit.any { it.key in projectedKeys } }.keys.toSet()
+            snapshot.units().filterValues { unit -> unit.any { it.key in projectedKeys } }.keys.toSet() + LanSyncMissingFormat.units(snapshot)
         }
         returned = true
         return LanSyncCapture(snapshot, blobs, sourceFiles, scratch::close, blockedUnits,
@@ -371,7 +378,7 @@ class LanSyncWorkspace(val dataRoot: Path, private val stateRoot: Path,
     fun apply(plan: LanSyncPlan, expected: Map<String, String>, deviceId: String, blobs: Map<String, Path>,
         projection: LanSyncProjection = LanSyncProjection(), restoreLocalFields: Map<String, JsonObject> = emptyMap(),
         expectedSourceFiles: Map<String, String>? = null, isolateLocalImages: Boolean = false) {
-        plan.snapshot.validate(); LanSyncScope.validateGraph(plan.snapshot, allowLocalMissingImages = isolateLocalImages)
+        plan.snapshot.validate()
         require(restoreLocalFields.keys.all { key -> plan.snapshot.records.any { it.key == key } }) { "SYNC_RECOVERY_LOCAL_FIELDS" }
         restoreLocalFields.forEach { (key, value) ->
             val type = key.substringBefore('/')
@@ -381,6 +388,10 @@ class LanSyncWorkspace(val dataRoot: Path, private val stateRoot: Path,
         }
         val current = capture(deviceId, projection, isolateLocalImages)
         try {
+        if (isolateLocalImages) {
+            LanSyncMissingFormat.requireRetained(current.snapshot, plan.snapshot)
+            LanSyncMissingFormat.validateLocal(plan.snapshot)
+        } else LanSyncScope.validateGraph(plan.snapshot)
         require(current.snapshot.hashes() == expected) { "SYNC_LOCAL_CHANGED_REVIEW_AGAIN" }
         requireRetainedUnits(current, plan.snapshot, isolateLocalImages)
         require(expectedSourceFiles == null || current.sourceFiles == expectedSourceFiles) { "SYNC_GROUP_NATIVE_SOURCE_CHANGED" }

@@ -243,6 +243,28 @@ class DesktopManagementControllerTest {
         }
     }
 
+    @Test fun `Format confirmation refuses an in-use card and succeeds after explicit session reconfiguration`() = runBlocking {
+        fixture { f ->
+            val card = FormatCard.create("Synthetic in-use format", "Synthetic template")
+            f.c.formatCardRepository.save(card)
+            val session = ChatSession("synthetic-format-session", "character", "Synthetic conversation",
+                formatCardId = card.id, createdAt = 1, updatedAt = 1)
+            f.c.chatRepository.createSession(session)
+            f.management.requestDelete(DesktopTransferKind.FORMAT, card.id, card.name)
+            f.management.confirmDeletion()
+            assertNotNull(f.management.state.value.error)
+            assertFalse(f.management.state.value.busy)
+            assertEquals(card, f.c.formatCardRepository.getById(card.id))
+            assertEquals(card.id, f.c.chatRepository.getSession(session.id)?.formatCardId)
+            f.c.chatRepository.saveSessionSettingsDraft(session, session.copy(formatCardId = null))
+            f.management.requestDelete(DesktopTransferKind.FORMAT, card.id, card.name)
+            f.management.confirmDeletion()
+            assertNull(f.management.state.value.error)
+            assertNull(f.c.formatCardRepository.getById(card.id))
+            assertNotNull(f.c.chatRepository.getSession(session.id))
+        }
+    }
+
     @Test fun `Format duplicate and delete preserve global default and Character bindings`() = runBlocking {
         fixture { f ->
             val card = FormatCard.create("Format", "Inline").copy(isDefault = true)

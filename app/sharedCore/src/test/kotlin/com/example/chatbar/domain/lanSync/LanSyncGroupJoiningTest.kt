@@ -583,6 +583,28 @@ class LanSyncGroupJoiningTest {
         assertContentEquals(recipient, Files.readAllBytes(recipientPath))
     }
 
+    @Test fun signedApprovalEnrollsAnExistingLibraryWithADanglingFormatWithoutPublishingIt() = fixture { f ->
+        val storage = com.example.chatbar.data.local.JsonFileStorage(f.data)
+        val repository = com.example.chatbar.data.repository.ChatRepository(storage)
+        val session = com.example.chatbar.data.local.entity.ChatSession("held", "card", "Retained old library",
+            formatCardId = "lost", createdAt = 1, updatedAt = 1)
+        repository.createSession(session)
+        val message = repository.addMessage(com.example.chatbar.data.local.entity.ChatMessage.create(session.id,
+            com.example.chatbar.data.local.entity.MessageRole.USER, "Retained old message"))
+        val before = Files.readAllBytes(f.data.resolve("entities/chat_sessions/held.json"))
+        f.publishedPreset()
+        f.admit(f.prove(f.owner()))
+        val active = f.owner().activate(f.backend())
+        assertEquals(LanSyncGroupJoinStage.READY, active.profile.stage, active.waitingCode)
+        val node = requireNotNull(active.node)
+        assertEquals(LanSyncMissingFormat.CODE, node.inspect().plan!!.units.getValue("conversation/held").code)
+        assertTrue(node.sourceOperations().isEmpty())
+        assertContentEquals(before, Files.readAllBytes(f.data.resolve("entities/chat_sessions/held.json")))
+        assertEquals(message.content, com.example.chatbar.data.repository.ChatRepository(
+            com.example.chatbar.data.local.JsonFileStorage(f.data)).getMessages(session.id).single().content)
+        assertNotNull(f.owner().open())
+    }
+
     @Test fun realPeerApprovalBootstrapsProtectedProfileAndUniquePresetProjectionWithoutRewritingPhysicalIdsOrAuthoring() = fixture { f ->
         f.publishedPreset()
         val local = f.put(f.data, f.card("physical-card", 987654321)); val bytes = Files.readAllBytes(local)
