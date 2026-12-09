@@ -45,7 +45,7 @@ class PresetDependencySelectionTest {
         // Attach the real Application class without running app startup/network.
         app = ChatBarApp()
         ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java)
-            .apply { isAccessible = true }.invoke(app, RuntimeEnvironment.getApplication<Application>())
+            .apply { isAccessible = true }.invoke(app, RuntimeEnvironment.getApplication())
         val field = ChatBarApp::class.java.getDeclaredField("instance").apply { isAccessible = true }
         previousApp = field.get(null); field.set(null, app)
         storage = JsonFileStorage(app)
