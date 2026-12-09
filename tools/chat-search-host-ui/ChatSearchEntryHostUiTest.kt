@@ -211,15 +211,42 @@ class ChatSearchEntryHostUiTest {
     private fun continuationTrace(start: Any): List<StackTraceElement> {
         val result = mutableListOf<StackTraceElement>()
         val seen = java.util.IdentityHashMap<Any, Boolean>()
-        var frame: Any? = start
-        repeat(25) {
-            val value = frame ?: return result
-            if (seen.put(value, true) != null) return result
+        val queue = java.util.ArrayDeque<Pair<Any, Int>>()
+        queue.add(start to 0)
+        while (queue.isNotEmpty() && seen.size < 60) {
+            val (value, depth) = queue.removeFirst()
+            if (seen.put(value, true) != null || depth > 14) continue
             runCatching { value.javaClass.getMethod("getStackTraceElement").apply { isAccessible = true }.invoke(value) as? StackTraceElement }
                 .getOrNull()?.let(result::add)
-            frame = runCatching { value.javaClass.getMethod("getCallerFrame").apply { isAccessible = true }.invoke(value) }.getOrNull()
+            runCatching { value.javaClass.getMethod("getCallerFrame").apply { isAccessible = true }.invoke(value) }
+                .getOrNull()?.let { queue.add(it to depth + 1) }
+            // Compose's applying interceptor can wrap a Continuation without exposing
+            // CoroutineStackFrame. Follow only actual continuation delegates/completions.
+            val metadata = value.javaClass.declaredAnnotations.firstOrNull {
+                it.annotationClass.java.name == "kotlin.coroutines.jvm.internal.DebugMetadata"
+            }
+            if (metadata != null) runCatching {
+                val type = metadata.annotationClass.java
+                val lines = type.getMethod("l").invoke(metadata) as IntArray
+                val label = (field(value, "label") as Int and Int.MAX_VALUE) - 1
+                if (label in lines.indices) result += StackTraceElement(
+                    type.getMethod("c").invoke(metadata) as String,
+                    type.getMethod("m").invoke(metadata) as String,
+                    type.getMethod("f").invoke(metadata) as String,
+                    lines[label]
+                )
+            }
+            var type: Class<*>? = value.javaClass
+            while (type != null && type != Any::class.java) {
+                for (slot in type.declaredFields) {
+                    if (java.lang.reflect.Modifier.isStatic(slot.modifiers) || slot.type.isPrimitive) continue
+                    val child = runCatching { slot.isAccessible = true; slot.get(value) }.getOrNull() ?: continue
+                    if (child is kotlin.coroutines.Continuation<*>) queue.add(child to depth + 1)
+                }
+                type = type.superclass
+            }
         }
-        return result
+        return result.distinct()
     }
     private fun broadcastClock(): Any {
         var clock: Any = requireNotNull(observedFrameClock) { "composition frame clock was not observed" }
