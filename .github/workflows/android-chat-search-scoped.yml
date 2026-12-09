@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: f2615eff5ab3946d5101ea0e1cb416b49599e044
+          ref: 7776c3660fc685dcbe32bc9a34956ef74bacc02a
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -26,7 +26,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - run: chmod +x gradlew
       - name: Compile production and existing device-test callers; run focused regressions
-        run: ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.domain.chat.ChatBodySearchTest --tests com.example.chatbar.domain.chat.ChatScrollPositionPolicyTest --tests com.example.chatbar.data.repository.ChatRepositoryTest :app:compileDebugAndroidTestKotlin --no-daemon --max-workers=2 --stacktrace
+        run: ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.domain.chat.ChatBodySearchTest --tests com.example.chatbar.domain.chat.ChatSearchOperationTest --tests com.example.chatbar.domain.chat.ChatScrollPositionPolicyTest --tests com.example.chatbar.data.repository.ChatRepositoryTest :app:compileDebugAndroidTestKotlin --no-daemon --max-workers=2 --stacktrace
       - name: Retain exact source and raw results
         if: always()
         run: |
