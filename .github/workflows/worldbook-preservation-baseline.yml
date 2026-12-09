@@ -9,8 +9,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      CHATBAR_SUPA1848abb7596cc1cfd31010334b8b274da0859d13_URL: https://synthetic.invalid
-      CHATBAR_SUPA1848abb7596cc1cfd31010334b8b274da0859d13_ANON_KEY: synthetic-offline-not-a-real-key
+      CHATBAR_SUPABASE_URL: https://synthetic.invalid
+      CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
     steps:
       - uses: actions/checkout@v4
       - name: Freeze synthetic tests then checkout exact upstream
@@ -39,7 +39,7 @@ jobs:
         working-directory: app
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest --tests com.example.chatbar.domain.card.WorldBookMigrationTest --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.ordinaryCardSaveWithoutMigrationRetainsRawFields --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.ordinaryWorldBookSaveWithoutMigrationRetainsRawFields --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
       - name: Record actual source and raw test outcome
         if: always()
         run: |
@@ -50,7 +50,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: worldbook-main-baseline-original
+          name: worldbook-main-formal-only-original
           path: |
             app/app/build/r07-evidence/
             app/app/build/test-results/testDebugUnitTest/

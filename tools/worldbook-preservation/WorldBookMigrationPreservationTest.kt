@@ -118,4 +118,27 @@ class WorldBookMigrationPreservationTest {
         val bytes = f.cardFile.readBytes(); f.migrate()
         assertArrayEquals(bytes, f.cardFile.readBytes()); assertTrue(f.books.getAll().isEmpty())
     }
+
+    @Test fun ordinaryCardSaveWithoutMigrationRetainsRawFields(): Unit = runBlocking {
+        val raw = card(embedded = "null", bound = "null")
+        val f = Fixture(raw)
+        val value = f.cards.getById("card", requireReadable = true)!!
+        f.dump("before-formal-only")
+        f.cards.save(value.copy(name = "Independently edited card"))
+        f.dump("after-formal-only")
+        assertEquals("Independently edited card", f.cards.getById("card")!!.name)
+        assertEquals(json.parseToJsonElement(raw).jsonObject["futureRoot"], json.parseToJsonElement(f.cardFile.readText()).jsonObject["futureRoot"])
+    }
+    @Test fun ordinaryWorldBookSaveWithoutMigrationRetainsRawFields(): Unit = runBlocking {
+        val f = Fixture(card(embedded = "null", bound = "null"))
+        val raw = book()
+        f.bookFile("legacy-book").apply { parentFile!!.mkdirs(); writeText(raw) }
+        val value = f.books.getById("legacy-book", requireReadable = true)!!
+        f.dump("before-formal-only")
+        f.books.save(value.copy(name = "Independently edited book"))
+        f.dump("after-formal-only")
+        assertEquals("Independently edited book", f.books.getById("legacy-book")!!.name)
+        assertEquals(json.parseToJsonElement(raw).jsonObject["futureBook"], json.parseToJsonElement(f.bookFile("legacy-book").readText()).jsonObject["futureBook"])
+    }
+
 }
