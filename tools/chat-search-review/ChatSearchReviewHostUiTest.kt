@@ -31,6 +31,7 @@ import com.example.chatbar.ui.kit.ChatBarTheme
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.rules.TestName
@@ -47,11 +48,15 @@ import java.security.MessageDigest
 
 /** Host UI only: real production screens/VM/storage with synthetic local data, no device or API. */
 @RunWith(RobolectricTestRunner::class)
+@OptIn(ExperimentalTestApi::class, ExperimentalCoroutinesApi::class)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp", application = Application::class)
 @LooperMode(LooperMode.Mode.PAUSED)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ChatSearchReviewHostUiTest {
-    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+    // Queue resumed effects on the Compose test scheduler. The default unconfined
+    // dispatcher can resume an effect on an IO worker after a real storage error,
+    // which is not the Android Main-looper contract of a production LaunchedEffect.
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>(effectContext = StandardTestDispatcher())
     @get:Rule val method = TestName()
     private lateinit var app: ChatBarApp
     private lateinit var files: File

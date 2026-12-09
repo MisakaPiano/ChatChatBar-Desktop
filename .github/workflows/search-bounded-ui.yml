@@ -68,7 +68,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: search-viewport-boundaries-fixed-original
+          name: search-main-affinity-fixed-original
           path: |
             app/app/build/search-ui-evidence/
             app/app/build/bounded-reports/
