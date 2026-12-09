@@ -42,7 +42,7 @@ class SelectionAtomicityReviewTest {
                 }
             }
             assertEquals(old, selected)
-            withTimeout(5_000) { writer!!.await() }
+            withContext(Dispatchers.IO) { withTimeout(5_000) { writer!!.await() } }
             assertEquals(replacement, store.loadEntity("chat_messages", "chat_extra_m", ChatMessage.serializer(), requireReadable = true))
         } finally { scope.cancel() }
     }

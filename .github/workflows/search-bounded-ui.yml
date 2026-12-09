@@ -37,7 +37,7 @@ jobs:
         working-directory: app
         run: |
           chmod +x gradlew
-          timeout --signal=TERM --kill-after=20s 12m ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.validation.SelectionAtomicityReviewTest -PreviewCase=preflight --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+          timeout --signal=TERM --kill-after=20s 12m ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.validation.SelectionAtomicityReviewTest.writerCannotChangeOwnershipBetweenSelectionAndBodyDecode -PreviewCase=preflight --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
       - name: Real Compose cases, fresh test JVM and bounded outcome per case
         working-directory: app
         run: |
