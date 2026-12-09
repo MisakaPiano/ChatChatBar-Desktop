@@ -5,6 +5,9 @@ import com.example.chatbar.data.local.entity.WorldBook
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import java.io.IOException
 
 class WorldBookRepository(private val storage: JsonFileStorage) {
 
@@ -50,6 +53,30 @@ class WorldBookRepository(private val storage: JsonFileStorage) {
     }
 
     internal suspend fun refreshAfterRepresentationWrite() { refreshCache() }
+
+    /** Copy the freshly read representation, rather than serializing a cached
+     * DTO into a new file. Entry correspondence is explicit and order-preserving;
+     * import replacement and ordinary edits keep their separate write intents. */
+    internal suspend fun copyRepresentationFrom(
+        sourceId: String, create: (WorldBook) -> WorldBook
+    ): WorldBook = try {
+        storage.withEntityRepresentations(setOf(ENTITY_TYPE)) {
+            val source = read(ENTITY_TYPE, sourceId, WorldBook.serializer())
+                ?: throw IOException("原世界书已不存在，未创建副本")
+            if (source.id != sourceId) throw IOException("原世界书身份与文件不符，未创建副本")
+            val planned = create(source)
+            require(planned.id.isNotBlank() && planned.id != sourceId)
+            require(planned.entries.size == source.entries.size)
+            val remap = mapOf("/entries" to source.entries.zip(planned.entries) { before, after -> before.id to after.id })
+            publish(ENTITY_TYPE, planned.id, planned, WorldBook.serializer(), file(ENTITY_TYPE, sourceId), source,
+                remappedItemIds = remap, requireMissing = true, preserveAllUnowned = true)
+            planned
+        }
+    } finally {
+        // If cancellation arrives after the atomic publication, the valid new
+        // file remains visible; never delete a committed copy to hide a failure.
+        withContext(NonCancellable) { refreshCache() }
+    }
 
     suspend fun delete(id: String) {
         storage.deleteEntity<WorldBook>(ENTITY_TYPE, id)

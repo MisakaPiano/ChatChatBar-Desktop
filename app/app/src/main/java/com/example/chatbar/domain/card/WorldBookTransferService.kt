@@ -59,18 +59,19 @@ class WorldBookTransferService(
 
     suspend fun duplicate(id: String): WorldBook {
         val repo = repository ?: error("世界书仓库不可用")
-        val source = repo.getById(id) ?: error("世界书不存在")
-        val copy = source.copy(
-            id = UUID.randomUUID().toString(),
-            name = NamePolicy.nextCopyName(source.name, repo.getAll().map { it.name }),
-            entries = source.entries.map { it.copy(id = UUID.randomUUID().toString()) },
-            sourcePresetKey = null,
-            sourcePresetVersion = null,
-            createdAt = System.currentTimeMillis(),
-            updatedAt = System.currentTimeMillis()
-        )
-        repo.save(copy)
-        return copy
+        val names = repo.getAll().map { it.name }
+        return repo.copyRepresentationFrom(id) { source ->
+            val now = System.currentTimeMillis()
+            source.copy(
+                id = UUID.randomUUID().toString(),
+                name = NamePolicy.nextCopyName(source.name, names),
+                entries = source.entries.map { it.copy(id = UUID.randomUUID().toString()) },
+                sourcePresetKey = null,
+                sourcePresetVersion = null,
+                createdAt = now,
+                updatedAt = now
+            )
+        }
     }
 
     suspend fun importNew(packageData: WorldBookPackage, requestedName: String = packageData.book.name): WorldBook {
