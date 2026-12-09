@@ -210,9 +210,15 @@ class ChatSearchEntryHostUiTest {
         rule.mainClock.autoAdvance = false
         try {
             select(ancient)
+            // Apply selection and launch the real Screen effect. Keep subsequent layout
+            // frames paused until the loaded target has been deleted below.
+            rule.mainClock.advanceTimeByFrame()
+            note("stage=selection-frame-delivered; waiting for real VM target window")
             awaitVm { vm.messages.value.any { it.id == "m0" } }
+            note("stage=target-window-loaded; layout remains paused")
             rule.runOnUiThread { vm.deleteMessage("m0") }
             awaitVm { runBlocking { app.chatRepository.getMessage("m0", "s") == null } }
+            note("stage=target-deleted-in-real-repository; releasing layout")
             rule.mainClock.advanceTimeByFrame()
         } finally { rule.mainClock.autoAdvance = true }
         rule.waitUntil(15_000) { ShadowToast.getTextOfLatestToast()?.toString()?.contains("无法定位") == true }
