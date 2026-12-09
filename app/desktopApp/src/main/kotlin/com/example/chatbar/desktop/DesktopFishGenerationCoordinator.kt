@@ -139,7 +139,10 @@ internal class DesktopFishGenerationCoordinator(
             operationGate.withNormalOperation { withContext(credential.getOrThrow()) { block() } }
         }
     }
-    private fun strictFishModel(model: String): String = DesktopFishModelPolicy.synthesis(model)
+    private fun strictFishModel(model: String, authorizedModel: String? = null): String {
+        check(authorizedModel == null || model == authorizedModel) { "Fish 模型已变化；请重新打开并确认语音操作" }
+        return DesktopFishModelPolicy.synthesis(model)
+    }
     private suspend fun <T> networkWork(batchId: String, sessionId: String, cardId: String, messageId: String,
         block: suspend () -> T): T = withContext(DesktopUsageParent(DesktopUsageContext(
             DesktopUsageSource.CHAT, taskId = batchId, sessionId = sessionId, cardId = cardId, subjectId = messageId))) { block() }
@@ -224,6 +227,7 @@ internal class DesktopFishGenerationCoordinator(
         segmentIndex: Int,
         narratorCharacterId: String? = null,
         originGeneration: Long = foregroundGeneration.get(),
+        authorizedFishModelId: String? = null,
     ): String = launchBatch(sessionId, messageId, originGeneration) { batchId, screenGeneration ->
         val context = loadContext(sessionId, messageId)
         val target = resolveTargets(context, narratorCharacterId)
@@ -234,7 +238,8 @@ internal class DesktopFishGenerationCoordinator(
             batchId = batchId,
             context = context,
             targets = listOf(target),
-            playAllMessageVoices = false
+            playAllMessageVoices = false,
+            authorizedFishModelId = authorizedFishModelId
         )
     }
 
@@ -243,6 +248,7 @@ internal class DesktopFishGenerationCoordinator(
         messageId: String,
         narratorCharacterId: String? = null,
         originGeneration: Long = foregroundGeneration.get(),
+        authorizedFishModelId: String? = null,
     ): String = launchBatch(sessionId, messageId, originGeneration) { batchId, screenGeneration ->
         val context = loadContext(sessionId, messageId)
         registerAutoPlay(batchId, context, screenGeneration)
@@ -271,11 +277,13 @@ internal class DesktopFishGenerationCoordinator(
             batchId = batchId,
             context = context,
             targets = targets,
-            playAllMessageVoices = true
+            playAllMessageVoices = true,
+            authorizedFishModelId = authorizedFishModelId
         )
     }
 
-    fun regenerate(voiceId: String, editedTaggedText: String, originGeneration: Long = foregroundGeneration.get()): String {
+    fun regenerate(voiceId: String, editedTaggedText: String, originGeneration: Long = foregroundGeneration.get(),
+        authorizedFishModelId: String? = null): String {
         mutableFeedback.value = null
         val batchId = UUID.randomUUID().toString()
         val screenGeneration = originGeneration
@@ -302,7 +310,7 @@ internal class DesktopFishGenerationCoordinator(
                 ) ?: error("当前角色已不存在或未绑定 Fish Audio 音色")
                 val currentBinding = checkNotNull(currentCharacter.fishAudioVoice)
                 val settings = settingsRepository.getAppSettings()
-                val fishModelId = strictFishModel(settings.fishAudioTtsModelId)
+                val fishModelId = strictFishModel(settings.fishAudioTtsModelId, authorizedFishModelId)
                 registerAutoPlay(
                     batchId = batchId,
                     sessionId = existing.sessionId,
@@ -380,13 +388,13 @@ internal class DesktopFishGenerationCoordinator(
 
     /** Explicit new take, distinct from regenerate(existing ID)'s replacement contract. */
     fun generateAdditional(sessionId: String, messageId: String, anchorId: String?, narratorCharacterId: String?,
-        originGeneration: Long = foregroundGeneration.get()): String =
+        originGeneration: Long = foregroundGeneration.get(), authorizedFishModelId: String? = null): String =
         launchBatch(sessionId, messageId, originGeneration) { batchId, screenGeneration ->
             val context = loadContext(sessionId, messageId)
             val target = resolveTargets(context, narratorCharacterId).firstOrNull { it.anchorId == anchorId }
                 ?: error("源片段已变化；请从当前片段重新生成")
             registerAutoPlay(batchId, context, screenGeneration)
-            runGeneration(batchId, context, listOf(target), false)
+            runGeneration(batchId, context, listOf(target), false, authorizedFishModelId)
         }
 
     fun resolveTextConfirmation(batchId: String, useAiText: Boolean) {
@@ -540,10 +548,11 @@ internal class DesktopFishGenerationCoordinator(
         batchId: String,
         context: GenerationContext,
         targets: List<VoiceGenerationTarget>,
-        playAllMessageVoices: Boolean
+        playAllMessageVoices: Boolean,
+        authorizedFishModelId: String? = null,
     ) {
         val settings = settingsRepository.getAppSettings()
-        val fishModelId = strictFishModel(settings.fishAudioTtsModelId)
+        val fishModelId = strictFishModel(settings.fishAudioTtsModelId, authorizedFishModelId)
         val shouldGenerateTags =
             VoiceGenerationPolicy.shouldGenerateAiTags(context.audiobookEnabled)
         val targetLanguage = context.session.voiceLanguage?.trim().orEmpty()

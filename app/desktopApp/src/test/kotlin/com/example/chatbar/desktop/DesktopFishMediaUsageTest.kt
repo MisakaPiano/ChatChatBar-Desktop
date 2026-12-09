@@ -13,7 +13,8 @@ import okio.Buffer
 import kotlin.test.*
 
 class DesktopFishMediaUsageTest {
-    private class Fixture(sinkOverride: ((DesktopUsageRecord) -> Unit)? = null) : AutoCloseable {
+    private class Fixture(client: OkHttpClient = OkHttpClient(), sinkOverride: ((DesktopUsageRecord) -> Unit)? = null) : AutoCloseable {
+        val day = java.util.concurrent.atomic.AtomicReference(LocalDate.of(2026, 11, 1))
         val root = Files.createTempDirectory("fish-media-usage-")
         val gate = DesktopDataOperationCoordinator()
         val store = DesktopProviderUsageStore(root, gate)
@@ -25,13 +26,49 @@ class DesktopFishMediaUsageTest {
         init { accounts.select(DesktopAccountService.FISH, accountA) }
         val credentials = DesktopFishAudioCredentials(accounts)
         val server = MockWebServer().also { it.start() }
-        val transport = DesktopFishVoiceTransport(credentials, DesktopVoiceAudioStore(root), OkHttpClient(),
-            server.url("/").toString().trimEnd('/'), today = { LocalDate.of(2026, 11, 1) }, diagnostics = diagnostics)
+        val transport = DesktopFishVoiceTransport(credentials, DesktopVoiceAudioStore(root), client,
+            server.url("/").toString().trimEnd('/'), today = { day.get() }, diagnostics = diagnostics)
         fun audio() = MockResponse().setHeader("Content-Type", "audio/mpeg").setBody(Buffer().write(fishPreviewMp3()))
         suspend fun rows(): List<DesktopUsageRecord> { usage.closeAndDrain(); return store.records() }
         override fun close() {
             runBlocking { transport.closeAndDrain(); usage.closeAndDrain(); gate.closeAndDrain() }
             server.shutdown(); check(root.toFile().deleteRecursively())
+        }
+    }
+
+    @Test fun `retirement refusal after rejected S1 creates no extra sent attempt or characters`() = runBlocking {
+        Fixture().use { f ->
+            f.day.set(LocalDate.of(2026, 12, 31))
+            f.server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "0"))
+            f.server.enqueue(f.audio())
+            assertFails { f.transport.synthesize("s1", "reference", "hello", "session", "voice",
+                onRetry = { _, _ -> f.day.set(LocalDate.of(2027, 1, 1)) }) }
+            val rows = f.rows()
+            val log = f.diagnostics.entries.value.single()
+            println("FISH_LOCAL_REFUSAL|retry|http=${f.server.requestCount}|rows=${rows.size}|attempt=${log.media?.attempt}|characters=${summarizeDesktopUsage(rows).media.single().inputTextCodePoints.value}")
+            assertEquals(1, f.server.requestCount); assertEquals(1, rows.size)
+            assertEquals(1, log.media?.attempt); assertEquals(429, rows.single().media?.httpStatus)
+            assertEquals(DesktopUsageOutcome.FAILED, rows.single().outcome)
+            assertEquals(5L, summarizeDesktopUsage(rows).media.single().inputTextCodePoints.value)
+        }
+    }
+
+    @Test fun `queued first S1 refusal creates no actual request diagnostic or numeric row`() = runBlocking {
+        val entered = CompletableDeferred<Unit>(); val release = CompletableDeferred<Unit>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            entered.complete(Unit); runBlocking { release.await() }; chain.proceed(chain.request())
+        }.build()
+        Fixture(client).use { f ->
+            f.day.set(LocalDate.of(2026, 12, 31)); f.server.enqueue(f.audio())
+            try {
+                val pending = async(Dispatchers.Default) { runCatching { f.transport.synthesize("s1", "reference", "hello", "session", "voice") } }
+                withTimeout(5_000) { entered.await() }
+                f.day.set(LocalDate.of(2027, 1, 1)); release.complete(Unit)
+                assertNotNull(withTimeout(5_000) { pending.await() }.exceptionOrNull())
+                val rows = f.rows()
+                println("FISH_LOCAL_REFUSAL|first|http=${f.server.requestCount}|rows=${rows.size}|diagnostics=${f.diagnostics.entries.value.size}")
+                assertEquals(0, f.server.requestCount); assertTrue(rows.isEmpty()); assertTrue(f.diagnostics.entries.value.isEmpty())
+            } finally { release.complete(Unit) }
         }
     }
 
