@@ -233,6 +233,45 @@ class ChatSearchEntryHostUiTest {
         error("composition frame-clock wrapper depth exceeded")
     }
     private data class ImeFrameGate(val awaiter: Any, val continuation: CancellableContinuation<*>, val trace: List<StackTraceElement>)
+    private val capturedImeFrames = java.util.ArrayDeque<ImeFrameGate>()
+    private var captureNextImeFrame = false
+    private var clockNotificationField: java.lang.reflect.Field? = null
+    private var clockNotificationOwner: Any? = null
+    private var originalClockNotification: (() -> Unit)? = null
+    private var observingClockNotification = false
+    private fun capturePendingImeFrame() {
+        if (!captureNextImeFrame) return
+        imeFrameWait(removeUntilReleased = true)?.let {
+            capturedImeFrames.add(it)
+            captureNextImeFrame = false
+            note("stage=original-IME-waiter-captured-on-registration; trace=${it.trace}")
+        }
+    }
+    private fun observeImeFrameRegistration() = rule.runOnUiThread {
+        val clock = broadcastClock()
+        val notification = clock.javaClass.getDeclaredField("onNewAwaiters").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val original = notification.get(clock) as? (() -> Unit)
+        originalClockNotification = original
+        clockNotificationOwner = clock
+        clockNotificationField = notification
+        val observer: () -> Unit = {
+            if (!observingClockNotification) {
+                observingClockNotification = true
+                try { capturePendingImeFrame() } finally { observingClockNotification = false }
+            }
+            // Preserve the real recomposer notification; observe before a Main idle
+            // can deliver the frame and make this transient wait impossible to poll.
+            original?.invoke()
+        }
+        notification.set(clock, observer)
+    }
+    private fun restoreImeFrameRegistration() = rule.runOnUiThread {
+        captureNextImeFrame = false
+        clockNotificationField?.set(clockNotificationOwner, originalClockNotification)
+        clockNotificationField = null
+        while (capturedImeFrames.isNotEmpty()) releaseImeFrame(capturedImeFrames.removeFirst())
+    }
     private fun imeFrameWait(removeUntilReleased: Boolean = false): ImeFrameGate? = rule.runOnUiThread {
         val clock = broadcastClock()
         // This pinned runtime owns pending frames through AwaiterQueue, not a clock list.
@@ -244,6 +283,7 @@ class ChatSearchEntryHostUiTest {
             for (awaiter in awaiters) {
                 val continuation = field(awaiter, "continuation") as? CancellableContinuation<*> ?: continue
                 val trace = continuationTrace(continuation)
+                if (removeUntilReleased) note("frame-registration-probe; continuation=${continuation.javaClass.name}; trace=$trace")
                 // Fixed e11 production line1112 is the IME effect's withFrameNanos.
                 if (trace.any { it.fileName == "ChatScreen.kt" && it.lineNumber == 1112 }) {
                     if (removeUntilReleased) {
@@ -264,8 +304,12 @@ class ChatSearchEntryHostUiTest {
     }
     private fun awaitImeFrame(): ImeFrameGate {
         repeat(10) {
+            val captured = rule.runOnUiThread {
+                capturePendingImeFrame()
+                if (observedImeBottom > 0) capturedImeFrames.pollFirst() else null
+            }
+            if (captured != null) return captured
             Shadows.shadowOf(Looper.getMainLooper()).idle()
-            imeFrameWait()?.takeIf { observedImeBottom > 0 }?.let { return it }
             rule.mainClock.advanceTimeByFrame()
         }
         error("IME Screen frame wait not observed; bottom=$observedImeBottom; clock=${observedFrameClock?.javaClass?.name}")
@@ -293,11 +337,15 @@ class ChatSearchEntryHostUiTest {
             assertTrue(state.layoutInfo.visibleItemsInfo.any { it.key == "m329" })
             assertFalse(state.canScrollForward)
             assertEquals(0, observedImeBottom)
+            observeImeFrameRegistration()
+            captureNextImeFrame = true
             rule.mainClock.autoAdvance = false
             dispatchIme(240)
             val normal = awaitImeFrame()
             assertTrue(observedImeBottom > 0)
+            assertTrue(normal.continuation.isActive)
             note("stage=normal-IME-frame-wait; bottom=$observedImeBottom; trace=${normal.trace}")
+            releaseImeFrame(normal)
             rule.mainClock.advanceTimeByFrame()
             rule.mainClock.autoAdvance = true
             rule.waitForIdle()
@@ -307,10 +355,10 @@ class ChatSearchEntryHostUiTest {
             note("stage=normal-IME-follow-completed; bottom-key=m329; canScrollForward=false")
             dispatchIme(0); rule.waitForIdle(); assertEquals(0, observedImeBottom)
             searchHere("Ancient needle")
+            captureNextImeFrame = true
             rule.mainClock.autoAdvance = false
             dispatchIme(280)
-            awaitImeFrame()
-            held = requireNotNull(imeFrameWait(removeUntilReleased = true))
+            held = awaitImeFrame()
             assertTrue(observedImeBottom > 0)
             note("stage=actual-IME-frame-held-before-search; bottom=$observedImeBottom; trace=${held!!.trace}")
             select(ancient)
@@ -331,6 +379,7 @@ class ChatSearchEntryHostUiTest {
         } finally {
             rule.mainClock.autoAdvance = true
             held?.let { runCatching { releaseImeFrame(it) } }
+            runCatching { restoreImeFrameRegistration() }
             runCatching { dispatchIme(0) }
             note("IME-final bottom=$observedImeBottom; key=${state.layoutInfo.visibleItemsInfo.firstOrNull()?.key}; pageLoading=${vm.messagePageLoading.value}")
             hierarchy("ime-final")
