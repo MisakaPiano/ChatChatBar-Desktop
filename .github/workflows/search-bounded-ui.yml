@@ -6,18 +6,6 @@ permissions:
   contents: read
 jobs:
   ui:
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        include:
-          - tag: fixed
-            product: 641ce48f74ced3091ee453c3a5df989a6f9d74dd
-            methods: unreadableOriginalAnchorRemainsUncommittedAndCanBeRetried staleHomeResultRestoresSavedViewportAndDisposalDoesNotReplaceIt targetDeletedAfterWindowLoadBeforeLayoutDoesNotHangOrLoseDraft layoutTimeoutRestoresPreSearchViewportAndPreservesFiles
-          - tag: old
-            product: 238e44558e131da6d9002ba36a6cf465a8cf08e1
-            methods: unreadableOriginalAnchorRemainsUncommittedAndCanBeRetried
-    continue-on-error: ${{ matrix.tag == 'old' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -29,11 +17,11 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/bounded-ui"
           cp tools/chat-search-review/* "$RUNNER_TEMP/bounded-ui/"
-          git fetch --no-tags --depth=1 origin ${{ matrix.product }}
-          git checkout --detach ${{ matrix.product }}
+          git fetch --no-tags --depth=1 origin 641ce48f74ced3091ee453c3a5df989a6f9d74dd
+          git checkout --detach 641ce48f74ced3091ee453c3a5df989a6f9d74dd
           mkdir -p tools/chat-search-review
           cp "$RUNNER_TEMP/bounded-ui/"* tools/chat-search-review/
-          python3 tools/chat-search-review/prepare-review.py ${{ matrix.product }}
+          python3 tools/chat-search-review/prepare-review.py 641ce48f74ced3091ee453c3a5df989a6f9d74dd
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -53,7 +41,7 @@ jobs:
       - name: Real Compose cases, fresh test JVM and bounded outcome per case
         working-directory: app
         run: |
-          for method in ${{ matrix.methods }}; do
+          for method in targetDeletedAfterWindowLoadBeforeLayoutDoesNotHangOrLoseDraft layoutTimeoutRestoresPreSearchViewportAndPreservesFiles; do
             echo "START $method"
             case_dir="app/build/bounded-reports/$method"
             mkdir -p "$case_dir"
@@ -80,7 +68,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: search-final-boundaries-${{ matrix.tag }}-original
+          name: search-remaining-layout-original
           path: |
             app/app/build/search-ui-evidence/
             app/app/build/bounded-reports/

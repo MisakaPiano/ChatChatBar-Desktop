@@ -56,7 +56,8 @@ class ChatSearchReviewHostUiTest {
     // Queue resumed effects on the Compose test scheduler. The default unconfined
     // dispatcher can resume an effect on an IO worker after a real storage error,
     // which is not the Android Main-looper contract of a production LaunchedEffect.
-    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>(effectContext = StandardTestDispatcher())
+    private val effectDispatcher = StandardTestDispatcher()
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>(effectContext = effectDispatcher)
     @get:Rule val method = TestName()
     private lateinit var app: ChatBarApp
     private lateinit var files: File
@@ -128,6 +129,9 @@ class ChatSearchReviewHostUiTest {
         rule.waitUntil(15_000) {
             // A pure StateFlow predicate does not drive the paused Android Main looper.
             Shadows.shadowOf(Looper.getMainLooper()).idle()
+            // Drive queued continuations without advancing a deliberately paused
+            // frame clock. IO completion must not depend on releasing layout first.
+            effectDispatcher.scheduler.runCurrent()
             condition()
         }
     }
