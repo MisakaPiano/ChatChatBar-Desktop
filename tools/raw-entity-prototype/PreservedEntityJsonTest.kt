@@ -169,4 +169,51 @@ class PreservedEntityJsonTest {
         assertTrue(result.length() > 0)
         assertArrayEquals(before, source.readBytes())
     }
+
+    @Test fun explicitCopyCorrespondenceKeepsDistinctDuplicateEntryPayloads() {
+        val source = file("""{"id":"book","name":"Book","futureBook":{"raw":2e+05},"entries":[
+          {"id":"same","content":"one","futureEntry":{"owner":"one","raw":"\u0041"}},
+          {"id":"same","content":"two","futureEntry":{"owner":"two"}}]}""")
+        val before = source.readBytes()
+        val current = json.decodeFromString(WorldBook.serializer(), source.readText())
+        val planned = current.copy(id = "copy", entries = current.entries.mapIndexed { i, entry -> entry.copy(id = "copy-$i") })
+        val output = temp.newFile()
+        output.outputStream().use {
+            PreservedEntityJson.rewriteWithRemappedItemIds(source, it, current, planned, WorldBook.serializer(), json,
+                mapOf("/entries" to listOf("same" to "copy-0", "same" to "copy-1")))
+        }
+        assertEquals(planned, json.decodeFromString(WorldBook.serializer(), output.readText()))
+        val entries = json.parseToJsonElement(output.readText()).jsonObject.getValue("entries").jsonArray
+        assertEquals(listOf("one", "two"), entries.map { it.jsonObject.getValue("futureEntry").jsonObject.getValue("owner").jsonPrimitive.content })
+        assertTrue(output.readText().contains("\"raw\":\"\\u0041\""))
+        assertEquals(PreservedEntityJson.unownedFingerprint(source, WorldBook.serializer().descriptor, json),
+            PreservedEntityJson.unownedFingerprint(output, WorldBook.serializer().descriptor, json))
+        val wrong = temp.newFile()
+        assertTrue(runCatching { wrong.outputStream().use {
+            PreservedEntityJson.rewriteWithRemappedItemIds(source, it, current, planned, WorldBook.serializer(), json,
+                mapOf("/entries" to listOf("wrong" to "copy-0", "same" to "copy-1")))
+        } }.exceptionOrNull() is IllegalArgumentException)
+        assertArrayEquals(before, source.readBytes())
+    }
+
+    @Test fun unownedFingerprintSeparatesPayloadAndOwnershipButNotOwnedMetadata() {
+        fun book(a: String, b: String, id: String = "book", timestamp: Int = 1) = file("""{
+          "id":"$id","name":"Book","updatedAt":$timestamp,"entries":[
+          {"id":"a","future":{"raw":$a}},{"id":"b","future":{"raw":$b}}]}""")
+        fun hash(f: File) = PreservedEntityJson.unownedFingerprint(f, WorldBook.serializer().descriptor, json)
+        assertEquals(hash(book("1e+05", "2")), hash(book("1e+05", "2", "copy", 9)))
+        assertNotEquals(hash(book("1e+05", "2")), hash(book("2", "1e+05")))
+        assertNotEquals(hash(book("1e+05", "2")), hash(book("100000", "2")))
+    }
+
+    @Test fun deepUnownedPayloadIsPreservedWithoutAddingASaveDepthLimit() {
+        val deep = "[".repeat(600) + "{\"literal\":\"id/filePath\",\"raw\":2e+05}" + "]".repeat(600)
+        val source = file(card(extra = ",\"deepFuture\":$deep"))
+        val current = CharacterCard("card", "Synthetic card", createdAt = 1, updatedAt = 1)
+        val output = temp.newFile()
+        output.outputStream().use { PreservedEntityJson.rewrite(source, it, current, current.copy(name = "Edited"), CharacterCard.serializer(), json) }
+        assertTrue(output.readText().contains("\"deepFuture\":$deep"))
+        assertEquals(PreservedEntityJson.unownedFingerprint(source, CharacterCard.serializer().descriptor, json),
+            PreservedEntityJson.unownedFingerprint(output, CharacterCard.serializer().descriptor, json))
+    }
 }

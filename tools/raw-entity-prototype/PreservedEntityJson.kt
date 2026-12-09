@@ -7,6 +7,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.util.IdentityHashMap
+import java.security.MessageDigest
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.serializer
@@ -21,18 +22,54 @@ import kotlinx.serialization.json.*
 @OptIn(ExperimentalSerializationApi::class)
 internal object PreservedEntityJson {
     fun <T> rewrite(source: File, output: OutputStream, current: T, planned: T,
-                    serializer: KSerializer<T>, json: Json, checkActive: () -> Unit = {}) {
+                    serializer: KSerializer<T>, json: Json, checkActive: () -> Unit = {}) =
+        rewriteWithRemappedItemIds(source, output, current, planned, serializer, json, emptyMap(), checkActive)
+
+    fun <T> rewriteWithRemappedItemIds(source: File, output: OutputStream, current: T, planned: T,
+                    serializer: KSerializer<T>, json: Json,
+                    remappedItemIds: Map<String, List<Pair<String, String>>>, checkActive: () -> Unit = {}) {
         checkActive()
         val before = json.encodeToJsonElement(serializer, current)
         val after = json.encodeToJsonElement(serializer, planned)
         val node = Parser(source, json, checkActive).use { it.root(serializer.descriptor) }
         RandomAccessFile(source, "r").use { file ->
-            val render = Renderer(file, output, json, checkActive)
+            val render = Renderer(file, output, json, checkActive, remappedItemIds)
             render.copy(0, node.start)
             render.value(node, serializer.descriptor, before, after)
             render.copy(node.end, file.length())
         }
     }
+
+    /** Compare unowned payload at declared structural paths, independently of
+     * migration-owned IDs/timestamps. No field-name or embedded-string ID guesses. */
+    fun unownedFingerprint(source: File, descriptor: SerialDescriptor, json: Json,
+                           checkActive: () -> Unit = {}): String {
+        val root = Parser(source, json, checkActive).use { it.root(descriptor) }
+        val digest = MessageDigest.getInstance("SHA-256")
+        val sink = object : OutputStream() {
+            override fun write(value: Int) { digest.update(value.toByte()) }
+            override fun write(bytes: ByteArray, offset: Int, length: Int) { digest.update(bytes, offset, length) }
+        }
+        fun frame(value: Long) { for (shift in 56 downTo 0 step 8) digest.update((value ushr shift).toByte()) }
+        RandomAccessFile(source, "r").use { file ->
+            val renderer = Renderer(file, sink, json, checkActive)
+            fun visit(node: Node, path: String) {
+                node.members?.forEach { member ->
+                    if (member.logical == null) {
+                        val bytes = path.toByteArray(Charsets.UTF_8)
+                        frame(bytes.size.toLong()); digest.update(bytes)
+                        frame(member.keyEnd - member.keyStart); renderer.copy(member.keyStart, member.keyEnd)
+                        frame(member.value.end - member.value.start); renderer.copy(member.value.start, member.value.end)
+                    } else visit(member.value, path + "/" + pointer(member.logical))
+                }
+                node.items?.forEachIndexed { index, item -> visit(item, "$path/$index") }
+            }
+            visit(root, "")
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun pointer(value: String) = value.replace("~", "~0").replace("/", "~1")
 
     fun copyField(source: File, field: String, descriptor: SerialDescriptor,
                   output: OutputStream, json: Json, checkActive: () -> Unit = {}) {
@@ -141,32 +178,38 @@ internal object PreservedEntityJson {
                 while (next in '0'.code..'9'.code) take()
             }
         }
-        private fun skip(depth: Int) {
-            require(depth <= 128); spaces()
-            when (next) {
-                '{'.code -> {
-                    take(); spaces()
-                    if (next != '}'.code) while (true) {
-                        string(false); spaces(); expect(':'); skip(depth + 1); spaces()
-                        if (next != ','.code) break
-                        take(); spaces()
-                    }
-                    expect('}')
+        private fun skip() {
+            // Unknown payload may be deeply nested. Do not impose a new depth
+            // limit or recurse on the JVM stack just to preserve its bytes.
+            class Frame(val objectValue: Boolean, var state: Int = 0)
+            val stack = ArrayDeque<Frame>()
+            fun value() {
+                spaces()
+                when (next) {
+                    '{'.code -> { take(); stack.addLast(Frame(true)) }
+                    '['.code -> { take(); stack.addLast(Frame(false)) }
+                    '"'.code -> string(false)
+                    't'.code -> literal("true")
+                    'f'.code -> literal("false")
+                    'n'.code -> literal("null")
+                    else -> number()
                 }
-                '['.code -> {
-                    take(); spaces()
-                    if (next != ']'.code) while (true) {
-                        skip(depth + 1); spaces()
-                        if (next != ','.code) break
-                        take(); spaces()
-                    }
-                    expect(']')
+            }
+            value()
+            while (stack.isNotEmpty()) {
+                spaces()
+                val frame = stack.last()
+                val end = if (frame.objectValue) '}' else ']'
+                if (frame.state == 1) {
+                    if (next == ','.code) { take(); frame.state = 2 }
+                    else { expect(end); stack.removeLast() }
+                } else if (frame.state == 0 && next == end.code) {
+                    take(); stack.removeLast()
+                } else {
+                    if (frame.objectValue) { string(false); spaces(); expect(':') }
+                    frame.state = 1
+                    value()
                 }
-                '"'.code -> string(false)
-                't'.code -> literal("true")
-                'f'.code -> literal("false")
-                'n'.code -> literal("null")
-                else -> number()
             }
         }
         private fun node(descriptor: SerialDescriptor?, depth: Int): Node {
@@ -193,7 +236,7 @@ internal object PreservedEntityJson {
                 }
                 expect(']'); return Node(start, position, items = items)
             }
-            skip(depth); return Node(start, position)
+            skip(); return Node(start, position)
         }
         fun root(descriptor: SerialDescriptor): Node {
             val result = node(descriptor, 0); spaces()
@@ -203,7 +246,8 @@ internal object PreservedEntityJson {
     }
 
     private class Renderer(val file: RandomAccessFile, val output: OutputStream, val json: Json,
-                           val checkActive: () -> Unit = {}) {
+                           val checkActive: () -> Unit = {},
+                           val remappedItemIds: Map<String, List<Pair<String, String>>> = emptyMap()) {
         private val buffer = ByteArray(65536)
         fun copy(start: Long, end: Long) {
             file.seek(start); var remaining = end - start
@@ -219,7 +263,7 @@ internal object PreservedEntityJson {
             checkActive()
             json.encodeToStream(JsonElement.serializer(), value, output)
         }
-        fun value(node: Node, descriptor: SerialDescriptor, before: JsonElement?, after: JsonElement) {
+        fun value(node: Node, descriptor: SerialDescriptor, before: JsonElement?, after: JsonElement, path: String = "") {
             if (before == after) { copy(node.start, node.end); return }
             if (node.members != null && before is JsonObject && after is JsonObject) {
                 output.write('{'.code); var count = 0; val seen = mutableSetOf<String>()
@@ -232,7 +276,7 @@ internal object PreservedEntityJson {
                     if (oldValue == newValue) { comma(); copy(member.keyStart, member.value.end) }
                     else if (newValue != null) {
                         comma(); copy(member.keyStart, member.keyEnd); output.write(':'.code)
-                        value(member.value, requireNotNull(member.descriptor), oldValue, newValue)
+                        value(member.value, requireNotNull(member.descriptor), oldValue, newValue, path + "/" + pointer(key))
                     }
                 }
                 for ((key, newValue) in after) if (key !in seen && before[key] != newValue) {
@@ -243,6 +287,22 @@ internal object PreservedEntityJson {
             if (node.items != null && before is JsonArray && after is JsonArray) {
                 require(node.items.size == before.size)
                 val itemDescriptor = descriptor.getElementDescriptor(0)
+                val remapping = remappedItemIds[path]
+                if (remapping != null) {
+                    require(remapping.size == before.size && before.size == after.size)
+                    output.write('['.code)
+                    after.forEachIndexed { index, item ->
+                        val old = before[index] as? JsonObject ?: error("复制来源条目缺少身份")
+                        val next = item as? JsonObject ?: error("复制目标条目缺少身份")
+                        val (from, to) = remapping[index]
+                        require(old["id"] == JsonPrimitive(from) && next["id"] == JsonPrimitive(to))
+                        require(old - "id" == next - "id") { "复制条目的映射证明与内容不符，原记录已保留" }
+                        if (index > 0) output.write(','.code)
+                        value(node.items[index], itemDescriptor, old, next, "$path/$index")
+                    }
+                    output.write(']'.code)
+                    return
+                }
                 val identifiable = itemDescriptor.kind in listOf(StructureKind.CLASS, StructureKind.OBJECT) &&
                     (0 until itemDescriptor.elementsCount).any { itemDescriptor.getElementName(it) == "id" }
                 val byId = if (identifiable) before.indices.groupBy { (before[it] as? JsonObject)?.get("id") } else emptyMap()
@@ -255,7 +315,7 @@ internal object PreservedEntityJson {
                     val match = if (identifiable && candidates.size == 1 && candidates.single() !in used)
                         candidates.single() else exact.singleOrNull()
                     if (match != null) {
-                        used += match; value(node.items[match], itemDescriptor, before[match], item)
+                        used += match; value(node.items[match], itemDescriptor, before[match], item, "$path/$index")
                     } else {
                         require(candidates.none { node.items[it].hasUnknown() }) {
                             "无法证明条目与原扩展字段的归属，原记录已保留"
