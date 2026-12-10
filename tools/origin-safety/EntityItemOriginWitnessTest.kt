@@ -11,6 +11,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Rule
@@ -292,6 +295,55 @@ class EntityItemOriginWitnessTest {
         )))
         assertEquals(listOf("left"), f.renameOwners())
         assertEquals(listOf(edited), f.source().value.pendingSpeakerRenameTasks.single().renames)
+    }
+
+    @Test fun declaredUniqueParentIdentityCanResolveANestedProofWithoutAnExtraParentProof(): Unit = runBlocking {
+        val f = TaskFixture(); val source = f.source(); val task = source.value.pendingSpeakerRenameTasks.single()
+        val next = task.copy(id = "new", expectedCardUpdatedAt = 2, createdAt = 2,
+            renames = listOf(com.example.chatbar.data.local.entity.SpeakerTagRename("p", "C", "D")))
+        val planned = source.value.copy(updatedAt = 2,
+            characters = listOf(source.value.characters.single().copy(name = "D")),
+            pendingSpeakerRenameTasks = listOf(task, next))
+        f.cards.saveWithItemOrigins(planned, EntityItemOrigins(source.source,
+            mapOf("/pendingSpeakerRenameTasks/1/renames" to listOf(null))))
+        assertEquals(listOf("t", "new"), f.source().value.pendingSpeakerRenameTasks.map { it.id })
+        assertEquals(listOf("left", "right"), f.renameOwners())
+        assertNull(f.rawTasks()[1].jsonObject["futureTask"])
+    }
+
+    @Test fun anEmptyNestedProofCannotInventAParentAfterTheWholeParentListIsRemoved(): Unit = runBlocking {
+        val f = TaskFixture(); val source = f.source(); val original = f.file.readBytes()
+        val planned = source.value.copy(pendingSpeakerRenameTasks = emptyList())
+        val proof = EntityItemOrigins(source.source, mapOf("/pendingSpeakerRenameTasks/0/renames" to emptyList()))
+        assertTrue(runCatching { f.cards.saveWithItemOrigins(planned, proof) }.exceptionOrNull() is IOException)
+        assertArrayEquals(original, f.file.readBytes())
+    }
+
+    @OptIn(ExperimentalSerializationApi::class)
+    @Serializable private data class NonEmptyDefault(
+        val id: String,
+        @EncodeDefault(EncodeDefault.Mode.NEVER)
+        val entries: List<com.example.chatbar.data.local.entity.WorldBookEntry> =
+            listOf(com.example.chatbar.data.local.entity.WorldBookEntry("e", content = "default"))
+    )
+
+    @Test fun anOmittedNonemptyDefaultCannotBeMisinterpretedAsAnEmptyLogicalArray() {
+        val f = Fixture()
+        f.file.writeText("""{"id":"w","entries":[{"id":"e","content":"default","future":{"owner":"retained"}}]}""")
+        val original = f.file.readBytes()
+        val value = f.storage.json.decodeFromString(NonEmptyDefault.serializer(), f.file.readText())
+        val copy = temp.newFile()
+        copy.outputStream().use { PreservedEntityJson.rewrite(f.file, it, value, value, NonEmptyDefault.serializer(), f.storage.json) }
+        assertArrayEquals(original, copy.readBytes())
+        val proof = EntityItemOrigins(EntityEditSource("world_books", "w", PreservedEntityJson.rawHash(f.file)),
+            mapOf("/entries" to emptyList()))
+        val output = temp.newFile()
+        val failure = runCatching { output.outputStream().use {
+            PreservedEntityJson.rewriteWithRemappedItemIds(f.file, it, value, value, NonEmptyDefault.serializer(),
+                f.storage.json, emptyMap(), itemOrigins = proof)
+        } }.exceptionOrNull()
+        assertTrue("An empty proof cannot erase the implicit default's actual item", failure is IllegalArgumentException)
+        assertArrayEquals(original, f.file.readBytes())
     }
 
     @Test fun characterPersonEditsUseTheSameVersionBoundMechanism(): Unit = runBlocking {
