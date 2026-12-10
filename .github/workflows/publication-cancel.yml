@@ -12,8 +12,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: import-array-normal-old
-            source: 5ba5249cc8a90e24a29d37b1a49793a01733cc06
+          - label: imported-same-dto-post-start-old
+            source: ca2baf45efbedace584e7a3fffb7e92944f3a061
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -42,7 +42,7 @@ jobs:
         working-directory: app
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.data.repository.WorldBookImportArrayBoundaryHostTest --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.data.repository.WorldBookImportedSourceWitnessHostTest.sameDtoReorderedOriginsCannotAuthorizeClearingTheUnimportedPerson --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
       - name: Preserve actual source and results
         if: always()
         run: |
