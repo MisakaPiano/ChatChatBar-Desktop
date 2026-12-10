@@ -145,6 +145,41 @@ class EntityItemOriginWitnessTest {
         }
     }
 
+    @Test fun callerMutationOfThePlannedItemsCannotDetachTheCapturedOriginsFromTheirItems(): Unit = runBlocking {
+        withTimeout(10_000) {
+            val f = Fixture(); val source = f.source()
+            val entered = CompletableDeferred<Unit>(); val release = CompletableDeferred<Unit>()
+            val holder = launch {
+                f.storage.withEntityRepresentations(setOf("world_books")) {
+                    entered.complete(Unit); release.await()
+                }
+            }
+            entered.await()
+            val plannedItems = mutableListOf(source.value.entries[0].copy(content = "edited first"), source.value.entries[1])
+            val saving = launch(start = CoroutineStart.UNDISPATCHED) {
+                f.books.saveWithItemOrigins(source.value.copy(entries = plannedItems), f.proof(source, 0, 1))
+            }
+            plannedItems.reverse()
+            release.complete(Unit); saving.join(); holder.join()
+            assertEquals("Planned items and their origins must be captured together",
+                listOf("edited first", "B"), f.source().value.entries.map { it.content })
+            assertEquals(listOf("left", "right"), f.owners()); f.noStage()
+        }
+    }
+
+    @Test fun firstItemCanBeAddedWhenTheOldEmptyArrayWasOmittedOrExplicit(): Unit = runBlocking {
+        for (entriesField in listOf("", ",\"entries\":[]")) {
+            val f = Fixture()
+            f.file.writeText("""{"id":"w","name":"W","futureRoot":{"number":2e+05}$entriesField}""")
+            val source = f.source(); assertTrue(source.value.entries.isEmpty())
+            val planned = source.value.copy(entries = listOf(com.example.chatbar.data.local.entity.WorldBookEntry("new", content = "new first item")))
+            f.books.saveWithItemOrigins(planned, f.proof(source, null))
+            assertEquals(listOf("new first item"), f.source().value.entries.map { it.content })
+            assertEquals(listOf<String?>(null), f.owners())
+            assertTrue(f.file.readText().contains("\"number\":2e+05")); f.noStage()
+        }
+    }
+
     @Test fun characterPersonEditsUseTheSameVersionBoundMechanism(): Unit = runBlocking {
         val f = Fixture(); val cards = CharacterRepository(f.storage)
         val file = File(f.root, "entities/character_cards/c.json").apply {

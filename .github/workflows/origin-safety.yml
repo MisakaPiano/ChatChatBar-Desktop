@@ -1,4 +1,4 @@
-name: R07 exact-version item origins and preservation controls
+name: R07 witness coupled-input and omitted-field counters
 on:
   push:
     branches: [validation/android-raw-origin-safety-20261210]
@@ -14,7 +14,7 @@ jobs:
         include:
           - label: fixed
             source: 5a48fe58bc791554632215415939e236980c0d9a
-            filters: --tests com.example.chatbar.domain.card.RepeatedWorldBookItemOriginTest --tests com.example.chatbar.domain.card.RepeatedCharacterItemOriginTest --tests com.example.chatbar.data.local.PreservedEntityJsonTest --tests com.example.chatbar.data.repository.RepositoryRawSaveIntentTest --tests com.example.chatbar.domain.card.WorldBookDuplicateRawTest --tests com.example.chatbar.domain.card.WorldBookCopyPublicationTest --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest
+            filters: --tests com.example.chatbar.data.local.EntityItemOriginWitnessTest.callerMutationOfThePlannedItemsCannotDetachTheCapturedOriginsFromTheirItems --tests com.example.chatbar.data.local.EntityItemOriginWitnessTest.firstItemCanBeAddedWhenTheOldEmptyArrayWasOmittedOrExplicit
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -53,7 +53,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: origin-witness-${{ matrix.label }}-original
+          name: origin-witness-counter-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/test-results/testDebugUnitTest/
