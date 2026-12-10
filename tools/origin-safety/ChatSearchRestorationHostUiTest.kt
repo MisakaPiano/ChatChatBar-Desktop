@@ -844,4 +844,47 @@ class ChatSearchRestorationHostUiTest {
         assertEquals(original,messageBytes());confirmDraft()
     }
 
+    @Test fun pendingInitialTargetSurvivesRestoreUntilItActuallyLocates() {
+        val original=messageBytes();val vm=newChat()
+        val pageGate=ChatViewModel::class.java.getDeclaredField("messagePageMutex").apply{isAccessible=true}.get(vm) as Mutex
+        val restoration=StateRestorationTester(rule)
+        runBlocking{pageGate.lock()}
+        try {
+            restoration.setContent{ChatBarTheme{ChatScreen("s",onBack={},initialMessageId="m0",viewModel=vm)}}
+            awaitVm{vm.initialMessageLoadCompleted.value && vm.messages.value.isNotEmpty()};rule.waitForIdle()
+            restoration.emulateSavedInstanceStateRestore();effectDispatcher.scheduler.runCurrent();rule.waitForIdle()
+            val saved=runBlocking{app.chatRepository.getScrollPosition("s")}!!
+            assertEquals("m150",saved.anchorMessageId);assertEquals(13,saved.scrollOffset)
+            note("pending restored while target loading gated; durable bookmark retained")
+        }finally{pageGate.unlock()}
+        awaitVm{!vm.messagePageLoading.value && vm.messages.value.any{it.id=="m0"}}
+        waitText(ancient);rule.onNodeWithText(ancient,substring=true).assertIsDisplayed()
+        hierarchy("pending-target-resumed");assertEquals(original,messageBytes());confirmDraft()
+    }
+    @Test fun explicitSameResultStillLocatesAgainAfterTheConsumedEntryWasRestored() {
+        consumedInitialTargetDoesNotReplaceTheLaterBookmarkAfterStateRestore()
+        val original=messageBytes()
+        searchHere("Ancient needle");select(ancient);waitText(ancient)
+        rule.onNodeWithText(ancient,substring=true).assertIsDisplayed()
+        rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)).onFirst().performScrollToIndex(15)
+        searchHere("Ancient needle");select(ancient);waitText(ancient)
+        rule.onNodeWithText(ancient,substring=true).assertIsDisplayed()
+        hierarchy("explicit-repeat-after-restore");assertEquals(original,messageBytes());confirmDraft()
+    }
+    @Test fun ordinaryEntryWithoutInitialSearchRetainsItsReaderBookmark() {
+        val original=messageBytes();val vm=newChat();val restoration=StateRestorationTester(rule)
+        restoration.setContent{ChatBarTheme{ChatScreen("s",onBack={},viewModel=vm)}}
+        awaitVm{vm.initialMessageLoadCompleted.value && vm.messages.value.isNotEmpty()};rule.waitForIdle()
+        rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)).onFirst().performScrollToIndex(20)
+        rule.waitForIdle();val list=actualListState()
+        val key=rule.runOnIdle{list.layoutInfo.visibleItemsInfo.first().key as String}
+        val offset=rule.runOnIdle{list.firstVisibleItemScrollOffset}
+        awaitVm{runBlocking{app.chatRepository.getScrollPosition("s")}?.let{it.anchorMessageId==key && it.scrollOffset==offset}==true}
+        restoration.emulateSavedInstanceStateRestore();effectDispatcher.scheduler.runCurrent()
+        awaitVm{!vm.messagePageLoading.value};rule.waitForIdle();rule.mainClock.advanceTimeBy(500);effectDispatcher.scheduler.runCurrent();rule.waitForIdle()
+        assertEquals(key,actualListState().layoutInfo.visibleItemsInfo.first().key)
+        assertEquals(offset,actualListState().firstVisibleItemScrollOffset)
+        hierarchy("ordinary-entry-restored");assertEquals(original,messageBytes());confirmDraft()
+    }
+
 }

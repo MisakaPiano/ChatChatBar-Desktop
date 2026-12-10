@@ -13,10 +13,22 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: pr26-consumed-target-before1
-            source: 641ce48f74ced3091ee453c3a5df989a6f9d74dd
+          - label: pr26-restore-fixed-1
+            source: 80128e46f3a024cfbe781ec3d2fa95e78229b754
             prepare: prepare-restoration-ui.py
             filters: --tests com.example.chatbar.validation.ChatSearchRestorationHostUiTest.consumedInitialTargetDoesNotReplaceTheLaterBookmarkAfterStateRestore
+          - label: pr26-restore-fixed-2
+            source: 80128e46f3a024cfbe781ec3d2fa95e78229b754
+            prepare: prepare-restoration-ui.py
+            filters: --tests com.example.chatbar.validation.ChatSearchRestorationHostUiTest.pendingInitialTargetSurvivesRestoreUntilItActuallyLocates
+          - label: pr26-restore-fixed-3
+            source: 80128e46f3a024cfbe781ec3d2fa95e78229b754
+            prepare: prepare-restoration-ui.py
+            filters: --tests com.example.chatbar.validation.ChatSearchRestorationHostUiTest.explicitSameResultStillLocatesAgainAfterTheConsumedEntryWasRestored
+          - label: pr26-restore-fixed-4
+            source: 80128e46f3a024cfbe781ec3d2fa95e78229b754
+            prepare: prepare-restoration-ui.py
+            filters: --tests com.example.chatbar.validation.ChatSearchRestorationHostUiTest.ordinaryEntryWithoutInitialSearchRetainsItsReaderBookmark
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
