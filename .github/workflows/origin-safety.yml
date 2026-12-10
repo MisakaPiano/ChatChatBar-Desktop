@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: old-extra12
-            source: 9916cd65d0ca4a7a5543b5955d4661cb91f1334b
-            prepare: prepare-package-version-old-extra.py
-            filters: --tests com.example.chatbar.domain.card.WorldBookPackageVersionRoundTripTest.twoExportedVersionsMaterializeSeparatelyWhenBothAreAbsent --tests com.example.chatbar.domain.card.WorldBookPackageVersionRoundTripTest.legacyInlineDoesNotBroadenTheExplicitResolvedDependency --tests com.example.chatbar.domain.card.WorldBookPackageVersionRoundTripTest.missingRequestedVersionCreatesItWithoutBorrowingAnotherVersion --tests com.example.chatbar.domain.card.WorldBookPackageVersionRoundTripTest.sameVersionDistinctExplicitBindingsMaterializeWithoutCollapsing --tests com.example.chatbar.domain.card.WorldBookPackageVersionRoundTripTest.duplicateRetainsAllExplicitBindingsWithoutChangingSourceRecords --tests com.example.chatbar.domain.card.WorldBookPackageVersionRoundTripTest.overwriteUsesThePackagedVersionAndKeepsOtherOriginalRecords --tests com.example.chatbar.domain.card.WorldBookPackageIdentitySelectionTest
+          - label: reserved-identity-before2
+            source: 3806ae69df9ec104c5273fb7dc3052e6336eb7a3
+            prepare: prepare-reserved-identity.py
+            filters: --tests com.example.chatbar.domain.card.WorldBookPackageReservedIdentityEntryTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
