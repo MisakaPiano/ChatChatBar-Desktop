@@ -68,7 +68,7 @@ class WorldBookPackageVersionRoundTripTest {
             worldBookIds = ids, createdAt = 1, updatedAt = 1).also { cards.save(it) }
     }
     private fun snapshots(): Map<File, ByteArray> = mapOf(
-        record("characters", "source-card").let { it to it.readBytes() },
+        record("character_cards", "source-card").let { it to it.readBytes() },
         record("world_books", "local-v1").let { it to it.readBytes() },
         record("world_books", "local-v2").let { it to it.readBytes() })
     private suspend fun checkImported(label: String, pkg: CharacterCardPackage, expected: List<String>, before: Map<File, ByteArray>) {
@@ -109,7 +109,7 @@ class WorldBookPackageVersionRoundTripTest {
         val source = seed(listOf("local-v2"))
         val pkg = transfers.decode(transfers.exportJson(source.id))
         books.delete("local-v2")
-        val before = mapOf(record("characters", source.id).let { it to it.readBytes() }, record("world_books", "local-v1").let { it to it.readBytes() })
+        val before = mapOf(record("character_cards", source.id).let { it to it.readBytes() }, record("world_books", "local-v1").let { it to it.readBytes() })
         checkImported("SINGLE_EDITED", pkg, listOf("local-v1"), before)
         assertEquals("Local edited content 1", books.getById("local-v1", requireReadable = true)!!.entries.single().content)
     }

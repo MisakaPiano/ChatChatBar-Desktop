@@ -13,7 +13,7 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: package-version-before4
+          - label: package-version-before4-fixture-fixed
             source: 9916cd65d0ca4a7a5543b5955d4661cb91f1334b
             prepare: prepare-package-version.py
             filters: --tests com.example.chatbar.domain.card.WorldBookPackageVersionRoundTripTest
