@@ -3,8 +3,8 @@ import subprocess,hashlib,shutil,json,sys
 expected=sys.argv[1]
 assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()==expected
 before={str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in Path('app/app/src/main').rglob('*.kt')}
-src=Path('tools/publication-cancel/WorldBookImportUnifiedHostTest.kt')
-dst=Path('app/app/src/test/java/com/example/chatbar/data/repository/WorldBookImportUnifiedHostTest.kt')
+src=Path('tools/publication-cancel/WorldBookImportedSourceWitnessHostTest.kt')
+dst=Path('app/app/src/test/java/com/example/chatbar/data/repository/WorldBookImportedSourceWitnessHostTest.kt')
 assert not dst.exists();shutil.copyfile(src,dst)
 with Path('app/app/build.gradle.kts').open('a') as f:f.write('\ntasks.withType<org.gradle.api.tasks.testing.Test>().configureEach { maxHeapSize = "2g"; testLogging { events("started", "passed", "failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL } }\n')
 assert all(hashlib.sha256(Path(p).read_bytes()).hexdigest()==h for p,h in before.items())

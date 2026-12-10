@@ -12,7 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: import-unified-fixed
+          - label: imported-reorder-success-fixed
             source: a8f3de0a579e2d003e9365c8caf46f8e47b16391
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
@@ -42,7 +42,7 @@ jobs:
         working-directory: app
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.data.repository.WorldBookImportUnifiedHostTest --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.data.repository.WorldBookImportedSourceWitnessHostTest.sameDtoReorderedOriginsCannotAuthorizeClearingTheUnimportedPerson --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
       - name: Preserve actual source and results
         if: always()
         run: |

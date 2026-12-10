@@ -31,7 +31,7 @@ import kotlinx.serialization.json.*
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[28],application=Application::class)
 @LooperMode(LooperMode.Mode.PAUSED)
-class WorldBookImportUnifiedHostTest {
+class WorldBookImportedSourceWitnessHostTest {
     private lateinit var app: ChatBarApp
     private var originalHandler:Thread.UncaughtExceptionHandler?=null
     private val uncaught=java.util.concurrent.CopyOnWriteArrayList<Throwable>()
@@ -103,35 +103,43 @@ class WorldBookImportUnifiedHostTest {
         drive{result!=null};return result!!
     }
 
-
-    private fun importedUnified():Pair<WorldBookEditViewModel,File> {
-        seed();val file=card()
+    @Test fun sameDtoReorderedOriginsCannotAuthorizeClearingTheUnimportedPerson() {
+        val (vm,file)=imported()
         val source=runBlocking{app.characterRepository.getForEdit("source-card")}!!
-        runBlocking{app.characterRepository.saveWithItemOrigins(source.value.copy(mergeCharacterInfo=true,
-            characters=source.value.characters.map{it.copy(unifiedInfo="Unified imported text",imagePrompt="Retained image prompt")}),
-            EntityItemOrigins(source.source,mapOf("/characters" to listOf(0,1))))}
-        val vm=editor();drive{vm.availableCharacterCards.value.any{it.id=="source-card"&&it.usesUnifiedCharacterInfo}}
-        assertNotNull(vm.importCharacterCardCharacters("source-card",setOf("left")))
-        assertTrue(vm.entries.any{it.content.contains("Unified imported text")})
-        return vm to file
+        assertEquals(source.value.characters[0],source.value.characters[1])
+        runBlocking{app.characterRepository.saveWithItemOrigins(source.value.copy(characters=source.value.characters.reversed()),
+            EntityItemOrigins(source.source,mapOf("/characters" to listOf(1,0))))}
+        val swapped=json.parseToJsonElement(file.readText()).jsonObject.getValue("characters").jsonArray.map{it.jsonObject}
+        assertEquals(listOf("right","left"),swapped.map{it.getValue("futurePerson").jsonObject.getValue("owner").jsonPrimitive.content})
+        val result=clear(vm)
+        assertTrue("A uniquely witnessed legitimate reorder must remain clearable: $result",result.isSuccess)
+        val root=json.parseToJsonElement(file.readText()).jsonObject
+        val after=root.getValue("characters").jsonArray.map{it.jsonObject}
+        assertEquals(listOf("right","left"),after.map{it.getValue("futurePerson").jsonObject.getValue("owner").jsonPrimitive.content})
+        assertEquals("Unimported right owner must retain its text","Imported appearance",after[0].getValue("appearance").jsonPrimitive.content)
+        assertEquals("",after[1]["appearance"]?.jsonPrimitive?.content.orEmpty())
+        assertTrue(after.all{it.getValue("profile").jsonPrimitive.content=="Retained summary"})
+        assertNotNull(root["futureRoot"])
+        assertTrue(file.readText().contains("\"raw\":2e+05"))
     }
-    @Test fun unifiedImportClearsOnlyTheSelectedUnifiedTextAndKeepsSegmentedDataAndOwners() {
-        val (vm,file)=importedUnified();assertTrue(clear(vm).isSuccess)
+    @Test fun unchangedSameDtoDuplicatesClearOnlyTheActuallyImportedLeftOwner() {
+        val (vm,file)=imported();assertTrue(clear(vm).isSuccess)
         val people=json.parseToJsonElement(file.readText()).jsonObject.getValue("characters").jsonArray.map{it.jsonObject}
         assertEquals(listOf("left","right"),people.map{it.getValue("futurePerson").jsonObject.getValue("owner").jsonPrimitive.content})
-        assertEquals("",people[0]["unifiedInfo"]?.jsonPrimitive?.content.orEmpty())
-        assertEquals("Unified imported text",people[1].getValue("unifiedInfo").jsonPrimitive.content)
-        assertTrue(people.all{it.getValue("profile").jsonPrimitive.content=="Retained summary"})
-        assertTrue(people.all{it.getValue("appearance").jsonPrimitive.content=="Imported appearance"})
-        assertTrue(people.all{it.getValue("imagePrompt").jsonPrimitive.content=="Retained image prompt"})
+        assertEquals("",people[0]["appearance"]?.jsonPrimitive?.content.orEmpty())
+        assertEquals("Imported appearance",people[1].getValue("appearance").jsonPrimitive.content)
+        assertEquals("Retained summary",people[0].getValue("profile").jsonPrimitive.content)
     }
-    @Test fun switchingAwayFromTheImportedUnifiedModeCannotClearItsNowDifferentFieldSet() {
-        val (vm,file)=importedUnified()
-        val source=runBlocking{app.characterRepository.getForEdit("source-card")}!!
-        runBlocking{app.characterRepository.saveWithItemOrigins(source.value.copy(mergeCharacterInfo=false),
-            EntityItemOrigins(source.source,mapOf("/characters" to listOf(0,1))))}
-        val before=file.readBytes();assertTrue(clear(vm).isFailure);assertArrayEquals(before,file.readBytes())
-        val people=runBlocking{app.characterRepository.getById("source-card")}!!.characters
-        assertTrue(people.all{it.unifiedInfo=="Unified imported text"&&it.appearance=="Imported appearance"})
+    @Test fun retainedFieldUpdatesDoNotBlockAnUnchangedImportedOwner() {
+        val (vm,file)=imported()
+        val old=runBlocking{app.characterRepository.getForEdit("source-card")}!!
+        runBlocking{app.characterRepository.saveWithItemOrigins(old.value.copy(characters=old.value.characters.map{it.copy(profile="New retained summary")}),
+            EntityItemOrigins(old.source,mapOf("/characters" to listOf(0,1))))}
+        assertTrue(clear(vm).isSuccess)
+        val people=json.parseToJsonElement(file.readText()).jsonObject.getValue("characters").jsonArray.map{it.jsonObject}
+        assertEquals("",people[0]["appearance"]?.jsonPrimitive?.content.orEmpty())
+        assertEquals("Imported appearance",people[1].getValue("appearance").jsonPrimitive.content)
+        assertTrue(people.all{it.getValue("profile").jsonPrimitive.content=="New retained summary"})
+        assertEquals(listOf("left","right"),people.map{it.getValue("futurePerson").jsonObject.getValue("owner").jsonPrimitive.content})
     }
 }
