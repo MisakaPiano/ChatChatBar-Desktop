@@ -104,4 +104,19 @@ class WorldBookEditorOriginHostTest {
         assertEquals(listOf("left","right"),saved.getValue("entries").jsonArray.map{it.jsonObject.getValue("futureEntry").jsonObject.getValue("owner").jsonPrimitive.content})
         assertEquals("Edited normal",saved.getValue("entries").jsonArray.first().jsonObject.getValue("content").jsonPrimitive.content)
     }
+
+    @Test fun clearingImportedCharacterSectionsKeepsEachOriginalPersonPayload() {
+        seed()
+        val card=File(app.filesDir,"entities/character_cards/source-card.json")
+        card.parentFile!!.mkdirs()
+        card.writeText("""{"id":"source-card","name":"Synthetic source","greeting":"Synthetic","editMode":"STRUCTURED","createdAt":1,"updatedAt":1,"futureRoot":{"raw":2e+05},"characters":[{"id":"repeat","name":"Left","profile":"Imported text","futurePerson":{"owner":"left"}},{"id":"repeat","name":"Right","profile":"Imported text","futurePerson":{"owner":"right"}}]}""")
+        val vm=editor();var result:Result<Unit>?=null
+        vm.clearImportedCharacterSections("source-card",setOf("repeat")){result=it}
+        drive{result!=null};assertTrue("Actual clear action must succeed: $result",result!!.isSuccess)
+        val saved=json.parseToJsonElement(card.readText()).jsonObject
+        assertNotNull(saved["futureRoot"])
+        val people=saved.getValue("characters").jsonArray.map{it.jsonObject}
+        assertEquals(listOf("left","right"),people.map{it.getValue("futurePerson").jsonObject.getValue("owner").jsonPrimitive.content})
+        assertTrue(people.all{it["profile"]?.jsonPrimitive?.content.orEmpty().isBlank()})
+    }
 }
