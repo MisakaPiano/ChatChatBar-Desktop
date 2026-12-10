@@ -12,8 +12,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: editor-clear-corrected-old
-            source: 8b8aa789a70b0e219040502631b5f23f3af27651
+          - label: editor-clear-corrected-fixed
+            source: 64b906b609331529d82fb4c29672f339f87931fb
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
