@@ -53,7 +53,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: draft-raw-complete-persisted-editor-snapshot-original
+          name: draft-raw-sdk28-cache-imports-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/test-results/testDebugUnitTest/
