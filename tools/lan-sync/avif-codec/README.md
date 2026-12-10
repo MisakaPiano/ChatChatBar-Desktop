@@ -17,8 +17,9 @@ python tools/lan-sync/avif-codec/probe_official_codec.py --archive <official-zip
 
 The probe refuses Python optimization (-O, -OO or PYTHONOPTIMIZE) before input
 access or native launch, since its assertions must execute. RESULT.json records
-the actual Python version, executable, complete argv and optimization mode. Lock
-identity retains the raw-byte SHA and separately identifies LF text and canonical
+the actual Python version, executable, sys.argv, flags and optimization mode, plus
+sys.orig_argv when available. Lock identity retains the raw-byte SHA and separately
+identifies LF text and canonical
 JSON, so a line-ending difference is visible without rewriting prior evidence.
 
 The probe records 12 short process invocations, raw stdout/stderr and RESULT.json.
