@@ -7,6 +7,8 @@ import com.example.chatbar.data.repository.CharacterRepository
 import java.io.File
 import java.io.StringReader
 import java.io.StringWriter
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.Json
 import org.junit.*
@@ -36,6 +38,36 @@ class SpeakerMigrationRawBoundaryTest {
         val planned = current.copy(characters = CharacterSpeakerNamePolicy.normalizeUnique(current.characters))
         return StringWriter().also { CharacterSpeakerRawRepresentation.copy(StringReader(raw), it, current, planned) }.toString()
     }
+    /** Let the real migration acquire its complete input first, then suspend at
+     * the existing storage write lock before changing the actual row. This
+     * preserves the stale-plan contract when migration now reloads cold input. */
+    private suspend fun atRewriteAdmission(
+        storage: JsonFileStorage, repository: CharacterRepository, update: suspend () -> Unit
+    ) = coroutineScope {
+        @Suppress("UNCHECKED_CAST")
+        val mutexes = JsonFileStorage::class.java.getDeclaredField("entityMutexes")
+            .apply { isAccessible = true }.get(storage) as ConcurrentHashMap<String, Mutex>
+        val real = mutexes.getValue("character_cards")
+        val reached = CompletableDeferred<Unit>(); val resume = CompletableDeferred<Unit>()
+        mutexes["character_cards"] = object : Mutex by real {
+            override suspend fun lock(owner: Any?) {
+                if (!reached.isCompleted && Thread.currentThread().stackTrace.any {
+                        it.methodName.contains("rewriteEntityIfUnchanged") }) {
+                    reached.complete(Unit); resume.await()
+                }
+                real.lock(owner)
+            }
+        }
+        val migration = async(Dispatchers.Default) { CharacterSpeakerMigration(storage, repository).run() }
+        try {
+            withTimeout(15_000) { reached.await() }
+            update(); resume.complete(Unit)
+            withTimeout(15_000) { migration.await() }
+        } finally {
+            resume.complete(Unit); migration.cancelAndJoin(); mutexes["character_cards"] = real
+        }
+    }
+
     @Test fun onlyTheDirectChangedNameTokenChanges() {
         val raw = raw()
         val token = "\"id\":\"b\",\"name\":\"Alice\""
@@ -64,17 +96,21 @@ class SpeakerMigrationRawBoundaryTest {
     @Test fun changedLatestRowIsNotOverwrittenAndCacheRefreshes(): Unit = runBlocking {
         val (storage, repository, file) = setup(raw())
         repository.initialize()
-        val newer = raw().replace("\"Synthetic\"", "\"Newer formal title\"").replace("\"updatedAt\":9", "\"updatedAt\":77")
-        file.writeText(newer)
-        CharacterSpeakerMigration(storage, repository).run()
-        assertEquals(newer, file.readText())
+        var newer: ByteArray? = null
+        atRewriteAdmission(storage, repository) {
+            // A real normal writer publishes after migration captured its input.
+            val current = repository.getById("card")!!
+            repository.save(current.copy(name = "Newer formal title", updatedAt = 77))
+            newer = file.readBytes()
+        }
+        assertArrayEquals(newer!!, file.readBytes())
         assertEquals("Newer formal title", repository.getAll().single().name)
         assertEquals(77L, repository.getAll().single().updatedAt)
     }
     @Test fun deletedLatestRowIsNotResurrected(): Unit = runBlocking {
         val (storage, repository, file) = setup(raw())
-        repository.initialize(); assertTrue(file.delete())
-        CharacterSpeakerMigration(storage, repository).run()
+        repository.initialize()
+        atRewriteAdmission(storage, repository) { repository.delete("card") }
         assertFalse(file.exists()); assertTrue(repository.getAll().isEmpty())
     }
     @Test fun latestUnownedFieldsComeFromPhysicalRowNotOldCache(): Unit = runBlocking {

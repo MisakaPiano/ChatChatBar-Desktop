@@ -43,6 +43,17 @@ class CharacterRepository(private val storage: JsonFileStorage) {
         return projection.current
     }
 
+    /** Migration input must be complete, even after an ordinary tolerant list
+     * initialized this repository. Failed reads keep the last-good projection;
+     * the next migration attempt must read the failed row again. */
+    internal suspend fun getAllForSpeakerMigration(): List<CharacterCard> {
+        projection.reload {
+            storage.loadAll(ENTITY_TYPE, CharacterCard.serializer(), requireComplete = true)
+        }
+        initialized = true
+        return projection.current
+    }
+
     suspend fun getById(id: String, requireReadable: Boolean = false): CharacterCard? {
         return storage.loadEntity(ENTITY_TYPE, id, CharacterCard.serializer(), requireReadable)
     }

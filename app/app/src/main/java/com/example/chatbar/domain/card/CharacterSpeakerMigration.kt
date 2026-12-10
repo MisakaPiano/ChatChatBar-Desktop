@@ -16,10 +16,10 @@ class CharacterSpeakerMigration(
     private val mutex = Mutex()
 
     suspend fun run() = mutex.withLock {
-        characters.initialize()
+        val input = characters.getAllForSpeakerMigration()
         var migratedCards = 0
         var skippedCards = 0
-        characters.getAll().forEach { card ->
+        input.forEach { card ->
             currentCoroutineContext().ensureActive()
             try {
                 if (characters.normalizeSpeakerNamesForMigration(card)) migratedCards++
