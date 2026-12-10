@@ -13,18 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: live-target-fixed
+          - label: recovery-boundaries-before
             source: b55c8e12f9bed129039eb33cf5c71664c5d535e0
-            prepare: prepare-retained-all.py
-            filters: --tests com.example.chatbar.data.repository.WorldBookHotSourceHostTest --tests com.example.chatbar.data.repository.WorldBookOriginTargetHostTest --tests com.example.chatbar.data.repository.WorldBookRetainedSourceHostTest
-          - label: manage-before
-            source: 0ac4cc7449b3c24ea6176b156feaee4bc7663f38
-            prepare: prepare-orphan-manage-ui.py
-            filters: --tests com.example.chatbar.data.repository.WorldBookOrphanDraftManageHostUiTest.actualManagementListOpensDetachedEditDraftAndRealScreenRecoversItsRawData
-          - label: manage-fixed
-            source: b55c8e12f9bed129039eb33cf5c71664c5d535e0
-            prepare: prepare-orphan-manage-ui.py
-            filters: --tests com.example.chatbar.data.repository.WorldBookOrphanDraftManageHostUiTest
+            prepare: prepare-recovery-slot-boundaries.py
+            filters: --tests com.example.chatbar.data.repository.WorldBookRecoverySlotBoundaryHostTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
