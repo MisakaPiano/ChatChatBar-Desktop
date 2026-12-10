@@ -32,7 +32,7 @@ class WorldBookEditorOriginHostTest {
     private val bookFile get()=File(app.filesDir,"entities/world_books/w.json")
     private val draftFile get()=File(app.filesDir,"entities/edit_drafts/world_book_w.json")
     @Before fun setup() {
-        val base=RuntimeEnvironment.getApplication<Application>()
+        val base=RuntimeEnvironment.getApplication()
         app=ChatBarApp()
         ContextWrapper::class.java.getDeclaredMethod("attachBaseContext",Context::class.java).apply{isAccessible=true}.invoke(app,base)
         ChatBarApp::class.java.getDeclaredField("instance").apply{isAccessible=true}.set(null,app)
