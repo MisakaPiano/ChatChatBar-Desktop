@@ -1062,8 +1062,11 @@ class WorldBookEditViewModel(
     }
 
     fun dismissEntryDialog() {
+        // Cancel is also an editor-state change: an already saved modal must
+        // be cleared from the next raw draft without deleting its other data.
+        val clearSavedModal = hasPendingEntryModalChanges() || loadedDraft?.openModalState != null
         entryModalState = null
-        scheduleDraftSave()
+        scheduleDraftStateSave(persistEditorState = clearSavedModal)
     }
 
     fun saveEntryDialog() {
@@ -1076,7 +1079,9 @@ class WorldBookEditViewModel(
         scheduleDraftSave()
     }
 
-    fun scheduleDraftSave() {
+    fun scheduleDraftSave() = scheduleDraftStateSave(persistEditorState = false)
+
+    private fun scheduleDraftStateSave(persistEditorState: Boolean) {
         draftRevision++
         if (!draftReady || restoreDraft != null) return
         if (_isSaving.value) {
@@ -1087,11 +1092,13 @@ class WorldBookEditViewModel(
             return
         }
         refreshChangeState()
-        if (!hasLocalChanges) {
+        if (!hasLocalChanges && !persistEditorState) {
             hasUnsavedDraftChanges = false
             draftJob?.cancel()
             return
         }
+        // Protect Back until a requested modal cancellation is actually saved.
+        if (persistEditorState) hasLocalChanges = true
         hasUnsavedDraftChanges = true
         draftJob?.cancel()
         draftJob = viewModelScope.launch {
@@ -1140,7 +1147,10 @@ class WorldBookEditViewModel(
                 draftSavedAt = saved.value.updatedAt
                 draftError = null
                 val current = request?.isActive != false && draftRevision == revision
-                if (current) hasUnsavedDraftChanges = false
+                if (current) {
+                    hasUnsavedDraftChanges = false
+                    refreshChangeState()
+                }
                 current
             } catch (error: CancellationException) {
                 throw error
@@ -1194,6 +1204,14 @@ class WorldBookEditViewModel(
         importedCharacterSections = null
     }
 
+    private fun hasPendingEntryModalChanges(): Boolean {
+        val state = entryModalState ?: return false
+        val entry = state.editingIndex?.let(entries::getOrNull)
+        // Compare the full editable modal, including raw text not yet
+        // materialized into the WorldBook DTO. An untouched modal is clean.
+        return state != WorldBookEntryModalState.from(state.editingIndex, entry)
+    }
+
     private fun refreshChangeState() {
         val base = baseBook
         hasLocalChanges = if (base == null) {
@@ -1205,7 +1223,7 @@ class WorldBookEditViewModel(
                 createdAt = base.createdAt,
                 updatedAt = base.updatedAt
             ) != base
-        }
+        } || hasPendingEntryModalChanges()
     }
 
     private fun restoreOpenModal(raw: String?) {
