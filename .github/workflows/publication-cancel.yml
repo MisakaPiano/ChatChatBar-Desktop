@@ -12,7 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: editor-boundaries-old
+          - label: payload-authority-old
             source: 64b906b609331529d82fb4c29672f339f87931fb
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
@@ -42,7 +42,7 @@ jobs:
         working-directory: app
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.data.repository.WorldBookEditorBoundaryHostTest --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.data.repository.WorldBookPayloadAuthorityTest --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
       - name: Preserve actual source and results
         if: always()
         run: |
