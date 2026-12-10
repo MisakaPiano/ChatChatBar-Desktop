@@ -30,11 +30,14 @@ internal class PublishedEntityCache<T>(
         state.update { Snapshot(it.revision + 1, it.values.filterNot { value -> identity(value) == id }) }
     }
 
-    suspend fun reload(load: suspend () -> List<T>) {
+    suspend fun reload(load: suspend (requireComplete: Boolean) -> List<T>) {
         while (true) {
             currentCoroutineContext().ensureActive()
             val before = state.value
-            val loaded = load().sortedWith(order)
+            // The completeness requirement belongs to this exact CAS snapshot,
+            // not a separate initialize() flag. A first successful publication
+            // is already last-good data, even before initialize() has returned.
+            val loaded = load(before.revision != 0L).sortedWith(order)
             if (state.compareAndSet(before, Snapshot(before.revision + 1, loaded))) return
         }
     }

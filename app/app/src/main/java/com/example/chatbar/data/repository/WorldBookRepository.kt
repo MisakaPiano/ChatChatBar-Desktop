@@ -25,7 +25,7 @@ class WorldBookRepository(private val storage: JsonFileStorage) {
     private suspend fun refreshCache() {
         // A warm projection is a complete last-good snapshot. A failed read
         // cannot be published as confirmed deletion of an existing record.
-        projection.reload { storage.loadAll(ENTITY_TYPE, WorldBook.serializer(), requireComplete = initialized) }
+        projection.reload { requireComplete -> storage.loadAll(ENTITY_TYPE, WorldBook.serializer(), requireComplete = requireComplete) }
     }
 
     suspend fun getAll(): List<WorldBook> {
