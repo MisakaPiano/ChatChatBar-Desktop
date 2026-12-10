@@ -38,6 +38,7 @@ class EditorDraftRepository(
 
     private val projection = PublishedEntityCache<EditorDraft>(compareByDescending { it.updatedAt }) { it.id }
     val drafts: Flow<List<EditorDraft>> = projection.values
+    val refreshWarning: Flow<String?> = projection.refreshWarning
     private val mutationMutex = Mutex()
 
     private var initialized = false
@@ -50,6 +51,12 @@ class EditorDraftRepository(
 
     private suspend fun refreshCache() {
         projection.reload { complete -> storage.loadAll(ENTITY_TYPE, EditorDraft.serializer(), requireComplete = complete) }
+    }
+
+    private suspend fun refreshAfterCommit() {
+        projection.reloadAfterCommit("草稿变更已保存，但列表刷新失败") { complete ->
+            storage.loadAll(ENTITY_TYPE, EditorDraft.serializer(), requireComplete = complete)
+        }
     }
 
     suspend fun getAll(): List<EditorDraft> {
@@ -154,20 +161,20 @@ class EditorDraftRepository(
         val now = System.currentTimeMillis()
         val normalized = draft.copy(id = draftId(draft.entityType, draft.targetId), updatedAt = now)
         storage.saveEntityWithPublication(ENTITY_TYPE, normalized.id, normalized, EditorDraft.serializer(), projection::published)
-        refreshCache()
+        refreshAfterCommit()
         return normalized
     }
 
     suspend fun delete(id: String, requireSuccess: Boolean = false) = mutationMutex.withLock {
         storage.deleteEntityWithPublication<EditorDraft>(ENTITY_TYPE, id, requireSuccess, onRemoved = { projection.removed(id) })
-        refreshCache()
+        refreshAfterCommit()
     }
 
     suspend fun deleteIfUnchanged(draft: EditorDraft): Boolean = mutationMutex.withLock {
         LocalDataMaintenance.access {
             if (readStrict(draft.id) != draft) return@access false
             storage.deleteEntityWithPublication<EditorDraft>(ENTITY_TYPE, draft.id, requireSuccess = true, onRemoved = { projection.removed(draft.id) })
-            refreshCache()
+            refreshAfterCommit()
             true
         }
     }
