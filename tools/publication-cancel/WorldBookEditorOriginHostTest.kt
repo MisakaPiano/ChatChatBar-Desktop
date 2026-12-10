@@ -87,7 +87,9 @@ class WorldBookEditorOriginHostTest {
         draftFile.writeText("""{"id":"world_book_w","entityType":"WORLD_BOOK","mode":"EDIT","targetId":"w","draftSessionId":"prior-synthetic","createdAt":1,"updatedAt":1,"worldBookPayload":$raw}""")
         assertFalse(bookFile.exists());val vm=editor();assertTrue(vm.sourceDeleted)
         vm.name="Recovered synthetic";save(vm,asNew=true)
-        val created=File(app.filesDir,"entities/world_books").listFiles().orEmpty().single{it.extension=="json"}
+        val created=File(app.filesDir,"entities/world_books").listFiles().orEmpty().single{
+            it.extension=="json" && json.parseToJsonElement(it.readText()).jsonObject["name"]?.jsonPrimitive?.content=="Recovered synthetic"
+        }
         val saved=json.parseToJsonElement(created.readText()).jsonObject
         assertNotEquals("w",saved.getValue("id").jsonPrimitive.content)
         assertNotNull("Save-as-new must use retained draft representation",saved["futureRoot"])
