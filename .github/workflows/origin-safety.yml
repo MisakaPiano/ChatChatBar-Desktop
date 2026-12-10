@@ -13,10 +13,14 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: fixed50
+          - label: claims-main5
+            source: 1848abb7596cc1cfd31010334b8b274da0859d13
+            prepare: prepare-claim-conflict.py
+            filters: --tests com.example.chatbar.domain.card.WorldBookPackageClaimConflictEntryTest
+          - label: claims-before185-5
             source: 185ff7343bb2084a3ebad3af027d95dd4d01cd6e
-            prepare: prepare-package-version-fixed50.py
-            filters: --tests com.example.chatbar.domain.card.WorldBookPackageVersionRoundTripTest --tests com.example.chatbar.domain.card.WorldBookPackageIdentitySelectionTest --tests com.example.chatbar.domain.card.WorldBookPackageReservedIdentityEntryTest --tests com.example.chatbar.domain.card.WorldBookPackageGlobalFallbackEntryTest --tests com.example.chatbar.domain.card.WorldBookPackageLegacyAmbiguityEntryTest --tests com.example.chatbar.domain.card.WorldBookPackageRankPriorityEntryTest --tests com.example.chatbar.domain.card.PresetDependencySelectionTest --tests com.example.chatbar.domain.card.PresetDependencyIdentityBoundaryTest --tests com.example.chatbar.domain.card.WorldBookReusePolicyTest --tests com.example.chatbar.domain.card.PresetIdentitySelectionTest
+            prepare: prepare-claim-conflict.py
+            filters: --tests com.example.chatbar.domain.card.WorldBookPackageClaimConflictEntryTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
