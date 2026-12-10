@@ -13,6 +13,7 @@ import java.nio.file.Path
 import java.util.Base64
 import java.util.UUID
 import javax.imageio.ImageIO
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.coroutines.runBlocking
 import kotlin.test.*
@@ -40,7 +41,7 @@ class DesktopLanSyncAvifTest {
     @Test fun unrecognizedAndMissingImageInputsRemainRefused() {
         val root = Files.createTempDirectory("synthetic-avif-negative-").toRealPath()
         try {
-            val record = LanSyncRecord("chat_messages", "m", lanSyncJson.encodeToJsonElement(ChatMessage.serializer(),
+            val record = LanSyncRecord("chat_messages", "m", Json { encodeDefaults = true; ignoreUnknownKeys = false }.encodeToJsonElement(ChatMessage.serializer(),
                 ChatMessage("m", "s", MessageRole.USER, "Synthetic", createdAt = 1, updatedAt = 1)).let {
                 it as kotlinx.serialization.json.JsonObject })
             for (bytes in listOf("not an image".toByteArray(), avif.copyOf(16))) {
