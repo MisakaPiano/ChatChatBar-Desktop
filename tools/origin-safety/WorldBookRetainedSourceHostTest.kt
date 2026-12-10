@@ -9,6 +9,7 @@ import com.example.chatbar.ChatBarApp
 import com.example.chatbar.ui.worldbook.WorldBookEditViewModel
 import java.io.File
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collect
 import com.example.chatbar.data.local.entity.WorldBookEntry
 import org.junit.*
 import org.junit.Assert.*
@@ -267,5 +268,72 @@ class WorldBookRetainedSourceHostTest {
         assertFalse(File(app.filesDir, "entities/edit_drafts/world_book_new.json").exists())
         vm.viewModelScope.cancel(); drive { vm.viewModelScope.coroutineContext[Job]!!.isCompleted }
         assertTrue(snapshots().isEmpty())
+    }
+
+    @Test fun retainedReceiptStillWorksAsVersionTokenForAnUnchangedLiveTarget(): Unit = runBlocking {
+        seed(); val owner = app.worldBookRepository.createEditSourceOwner()
+        try {
+            val first = app.worldBookRepository.getForEdit("w", owner)!!
+            val second = app.worldBookRepository.saveFromEditorRepresentation(first.value.copy(name = "Second version"),
+                origin(first.source), first.source, first.unownedFingerprint, owner) { }
+            owner.keepOnly(second.source.retained)
+            assertEquals(1, snapshots().size)
+            val third = app.worldBookRepository.saveFromEditorRepresentation(second.value.copy(name = "Third version"),
+                origin(second.source), second.source, second.unownedFingerprint, owner) { }
+            owner.keepOnly(third.source.retained)
+            assertEquals("Third version", json.parseToJsonElement(bookFile.readText()).jsonObject.getValue("name").jsonPrimitive.content)
+            assertEquals(listOf("left", "right"), owners(json.parseToJsonElement(bookFile.readText()).jsonObject))
+            assertTrue(bookFile.readText().contains("2e+05")); assertEquals(1, snapshots().size)
+        } finally { owner.close() }
+        assertTrue(snapshots().isEmpty())
+    }
+
+    @Test fun retainedTargetReceiptCannotRecreateADeletedLiveIdButCanRecoverANewCopy(): Unit = runBlocking {
+        seed(); val owner = app.worldBookRepository.createEditSourceOwner()
+        try {
+            val record = app.worldBookRepository.getForEdit("w", owner)!!
+            app.worldBookRepository.delete("w")
+            val error = runCatching {
+                app.worldBookRepository.saveFromEditorRepresentation(record.value,
+                    origin(record.source), record.source, record.unownedFingerprint, owner) { }
+            }.exceptionOrNull()
+            assertTrue(error is java.io.IOException); assertFalse(bookFile.exists())
+            app.worldBookRepository.saveFromEditorRepresentation(record.value.copy(id = "explicit-recovery"),
+                origin(record.source), null, record.unownedFingerprint) { }
+            assertTrue(File(bookFile.parentFile, "explicit-recovery.json").readText().contains("2e+05"))
+            assertFalse(bookFile.exists())
+        } finally { owner.close() }
+    }
+
+    @Test fun actualPublicationCapturesReceiptBeforeObserverCancellationAndThenReleasesOnVmCompletion() {
+        seed(); val vm = editor(); runBlocking { app.worldBookRepository.getAll() }
+        val listening = CompletableDeferred<Unit>(); val published = CompletableDeferred<Unit>()
+        var snapshotReadyAtSignal = false; var success = false
+        val observer = CoroutineScope(Dispatchers.Unconfined).launch {
+            app.jsonFileStorage.observeAll("world_books", com.example.chatbar.data.local.entity.WorldBook.serializer()).collect { values ->
+                if (values.any { it.id == "w" && it.name == "Synthetic book" }) listening.complete(Unit)
+                if (!published.isCompleted && values.any { it.id == "w" && it.name == "Committed before cancellation" }) {
+                    val committedHash = com.example.chatbar.data.local.PreservedEntityJson.rawHash(bookFile)
+                    snapshotReadyAtSignal = snapshots().any {
+                        com.example.chatbar.data.local.PreservedEntityJson.rawHash(it) == committedHash
+                    }
+                    published.complete(Unit)
+                    vm.viewModelScope.cancel()
+                }
+            }
+        }
+        try {
+            drive { listening.isCompleted }
+            vm.name = "Committed before cancellation"; vm.save(onSuccess = { success = true })
+            drive { published.isCompleted && !vm.isSaving.value && vm.viewModelScope.coroutineContext[Job]!!.isCompleted }
+            assertTrue("Exact committed source must already be retained at the actual storage signal", snapshotReadyAtSignal)
+            assertFalse(success)
+            val persisted = json.parseToJsonElement(bookFile.readText()).jsonObject
+            assertEquals("Committed before cancellation", persisted.getValue("name").jsonPrimitive.content)
+            assertEquals(listOf("left", "right"), owners(persisted))
+            assertTrue(bookFile.readText().contains("2e+05"))
+            assertEquals("Committed before cancellation", runBlocking { app.worldBookRepository.getAll() }.single().name)
+            assertTrue(snapshots().isEmpty()); assertFalse(draftFile.exists())
+        } finally { observer.cancel() }
     }
 }

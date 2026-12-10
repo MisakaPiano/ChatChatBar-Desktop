@@ -13,14 +13,18 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: old-target
-            source: 0ac4cc7449b3c24ea6176b156feaee4bc7663f38
-            prepare: prepare-origin-target.py
-            filters: --tests com.example.chatbar.data.repository.WorldBookOriginTargetHostTest
-          - label: retained-initial
-            source: 9a721c9448858a855051eb095c88bebcff9cf3e7
+          - label: live-target-fixed
+            source: b55c8e12f9bed129039eb33cf5c71664c5d535e0
             prepare: prepare-retained-all.py
             filters: --tests com.example.chatbar.data.repository.WorldBookHotSourceHostTest --tests com.example.chatbar.data.repository.WorldBookOriginTargetHostTest --tests com.example.chatbar.data.repository.WorldBookRetainedSourceHostTest
+          - label: manage-before
+            source: 0ac4cc7449b3c24ea6176b156feaee4bc7663f38
+            prepare: prepare-orphan-manage-ui.py
+            filters: --tests com.example.chatbar.data.repository.WorldBookOrphanDraftManageHostUiTest.actualManagementListOpensDetachedEditDraftAndRealScreenRecoversItsRawData
+          - label: manage-fixed
+            source: b55c8e12f9bed129039eb33cf5c71664c5d535e0
+            prepare: prepare-orphan-manage-ui.py
+            filters: --tests com.example.chatbar.data.repository.WorldBookOrphanDraftManageHostUiTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -59,7 +63,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: hot-source-boundaries-${{ matrix.label }}-original
+          name: retained-source-final-${{ matrix.label }}-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/test-results/testDebugUnitTest/
