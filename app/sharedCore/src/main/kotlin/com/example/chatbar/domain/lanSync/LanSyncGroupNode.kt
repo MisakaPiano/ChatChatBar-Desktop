@@ -422,12 +422,15 @@ class LanSyncGroupNode(private val root: Path, private val workspace: LanSyncWor
             }
         } }
         var retainedIndexCost = 0L
-        val dependencies = required.associateWith { request ->
-            val actual = requireNotNull(metadata[request.version]) { "SYNC_GROUP_APPLIED_EVIDENCE_MISSING" }
-            service.inspect(view, actual, request.unit).also { result ->
-                retainedIndexCost = lanSyncAddLength(retainedIndexCost,
-                    512 + (result.available?.decoded?.metadataIndexCost ?: 0))
-                require(retainedIndexCost <= workspace.metadataBudget.maximumIndexCost) { "SYNC_METADATA_INDEX_BUDGET" }
+        val validationCaller = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
+        val dependencies = withContext(LanSyncImageValidationCancellation.context(validationCaller)) {
+            required.associateWith { request ->
+                val actual = requireNotNull(metadata[request.version]) { "SYNC_GROUP_APPLIED_EVIDENCE_MISSING" }
+                service.inspect(view, actual, request.unit).also { result ->
+                    retainedIndexCost = lanSyncAddLength(retainedIndexCost,
+                        512 + (result.available?.decoded?.metadataIndexCost ?: 0))
+                    require(retainedIndexCost <= workspace.metadataBudget.maximumIndexCost) { "SYNC_METADATA_INDEX_BUDGET" }
+                }
             }
         }
         val plan = exclusive(readOnlyImageValidation = true) { workspace.captureGroup(identity.fingerprint, projection).use {

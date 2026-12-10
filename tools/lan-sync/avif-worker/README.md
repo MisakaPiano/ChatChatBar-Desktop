@@ -37,7 +37,7 @@ only a bounded fixed-format success line with actual decoded dimensions.
 The host permits one active validator, fifteen seconds including admission,
 128 bytes stdout and 1024 bytes stderr. It kills/waits for its own child on
 deadline, thread interruption or output failure. Coroutine prefetch already uses
-runInterruptible. Only the read-only local planning capture carries the caller Job to image
+runInterruptible. Only read-only incoming dependency inspection and local planning capture carry the caller Job to image
 validation checkpoints; all write/recovery gates explicitly clear this context
 and retain their NonCancellable Job.
 Cancellation at a validation checkpoint ends the child; it does not cancel the
@@ -53,7 +53,14 @@ reception, PNG regression, invalid-input record/original preservation, budgets,
 input IO, and the process owner's timeout/interruption/output limits. They do not
 prove display/request/export, WAL crash recovery, cold reopen, packaging or LAN.
 
-All new Kotlin/C/build checks are pending until the dedicated cloud batch runs.
+The first candidate a9a856e2 ran two shared tests successfully; native compilation
+stopped at source-recipe byte identity before any Desktop test. Its raw evidence
+is retained. The successor records checkout bytes/attributes and accepts only
+verified CRLF/LF spelling of the exact pinned/controlled recipe. It adds actual
+signed incoming Node/Dependencies/desktop-validator sharing-failure, malformed
+content and retry checks. Incoming cancellation uses an owned controlled JVM child
+after actual native validation, explicitly not cancellation mid native AV1 decode.
+All successor Kotlin/C/build checks are pending until the dedicated batch runs.
 Existing CLI probes are capability/reference evidence only and are not reused
 as worker acceptance. `two-frame.avif` is a 1049-byte synthetic two-frame fixture
 generated from a 70-byte Y4M by the pinned official tool; its reference proves

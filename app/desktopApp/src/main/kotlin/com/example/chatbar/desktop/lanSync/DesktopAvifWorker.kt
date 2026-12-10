@@ -27,8 +27,8 @@ internal object DesktopAvifWorker {
     private val admission = Semaphore(1)
     private const val PREFIX = "/native/avif/windows-x64/"
 
-    fun recognizes(path: Path): Boolean {
-        checkInterrupted()
+    fun recognizes(path: Path): Boolean = localInput {
+        LanSyncImageValidationCancellation.checkActive()
         val bytes = FileChannel.open(path, READ, NOFOLLOW_LINKS).use { channel ->
             val buffer = ByteBuffer.allocate(minOf(channel.size(), 1040L).toInt())
             while (buffer.hasRemaining()) {
@@ -39,10 +39,10 @@ internal object DesktopAvifWorker {
             }
             buffer.array().copyOf(buffer.position())
         }
-        if (bytes.size < 12 || String(bytes, 4, 4, Charsets.US_ASCII) != "ftyp") return false
+        if (bytes.size < 12 || String(bytes, 4, 4, Charsets.US_ASCII) != "ftyp") return@localInput false
         val declared = ByteBuffer.wrap(bytes).int.toLong() and 0xffffffffL
         val start = if (declared == 1L) 16 else 8
-        if (bytes.size < start + 4) return false
+        if (bytes.size < start + 4) return@localInput false
         val end = when {
             declared == 0L -> bytes.size
             declared == 1L && bytes.size >= 16 -> ByteBuffer.wrap(bytes, 8, 8).long.let {
@@ -50,7 +50,7 @@ internal object DesktopAvifWorker {
             }
             else -> minOf(declared, bytes.size.toLong()).toInt()
         }
-        return (start until end - 3 step 4).any { offset ->
+        (start until end - 3 step 4).any { offset ->
             offset != start + 4 && String(bytes, offset, 4, Charsets.US_ASCII) in setOf("avif", "avis")
         }
     }
@@ -59,9 +59,12 @@ internal object DesktopAvifWorker {
         require(maximumPixels in 1..32_000_000L)
         LanSyncImageValidationCancellation.checkActive()
         val absolute = path.toAbsolutePath().normalize()
-        if (absolute.parent.toRealPath() != absolute.parent) throw IOException("SYNC_UNSAFE_PATH")
-        val before = Files.readAttributes(absolute, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
-        if (!before.isRegularFile || before.isSymbolicLink || before.isOther) throw IOException("SYNC_UNSAFE_PATH")
+        val before = localInput {
+            if (absolute.parent.toRealPath() != absolute.parent) throw IOException("SYNC_UNSAFE_PATH")
+            Files.readAttributes(absolute, BasicFileAttributes::class.java, NOFOLLOW_LINKS).also {
+                if (!it.isRegularFile || it.isSymbolicLink || it.isOther) throw IOException("SYNC_UNSAFE_PATH")
+            }
+        }
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15)
         var entered = false
         try {
@@ -119,6 +122,13 @@ internal object DesktopAvifWorker {
             throw LanSyncCodecAccessFailure("SYNC_IMAGE_CODEC_LOCAL_IO", failure)
         } finally { if (entered) admission.release() }
     }
+
+    private inline fun <T> localInput(read: () -> T): T = try { read() }
+    catch (failure: InterruptedIOException) { throw failure }
+    catch (failure: LanSyncCodecAccessFailure) { throw failure }
+    catch (failure: java.nio.file.AccessDeniedException) { throw LanSyncCodecAccessFailure("SYNC_IMAGE_CODEC_INPUT_IO", failure) }
+    catch (failure: IOException) { throw LanSyncCodecAccessFailure("SYNC_IMAGE_CODEC_INPUT_IO", failure) }
+    catch (failure: SecurityException) { throw LanSyncCodecAccessFailure("SYNC_IMAGE_CODEC_INPUT_IO", failure) }
 
     private fun resource(name: String, maximum: Int): ByteArray {
         val input = DesktopAvifWorker::class.java.getResourceAsStream(PREFIX + name)

@@ -104,7 +104,7 @@ class DesktopAvifReceptionWorkerTest {
     }
 
     @Test fun genuineInputIoIsNotPresentedAsInvalidImageContent() = fixture { root ->
-        assertFailsWith<NoSuchFileException> { DesktopAvifWorker.validate(root.resolve("missing.avif"), 32_000_000) }
+        assertEquals("SYNC_IMAGE_CODEC_INPUT_IO", assertFailsWith<LanSyncCodecAccessFailure> { DesktopAvifWorker.validate(root.resolve("missing.avif"), 32_000_000) }.message)
         val input = Files.write(root.resolve("held.avif"), still)
         FileChannel.open(input, WRITE).use {
             val failure = assertFailsWith<IOException> { DesktopAvifWorker.validate(input, 32_000_000) }

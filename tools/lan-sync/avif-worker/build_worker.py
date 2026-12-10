@@ -93,6 +93,7 @@ def main():
             directory.mkdir(parents=True)
             call(['git','init','--quiet',directory])
             call(['git','-C',directory,'config','core.autocrlf','false'])
+            call(['git','-C',directory,'config','core.eol','lf'])
             call(['git','-C',directory,'remote','add','origin',url])
             call(['git','-C',directory,'fetch','--depth=1','origin','refs/tags/'+tag+':refs/tags/'+tag])
             call(['git','-C',directory,'checkout','--detach',commit])
@@ -102,7 +103,10 @@ def main():
     # The decoder-only AOM target needs no bundled color-conversion library.
     # Pin and record this one upstream build-recipe patch, never reset unknown source.
     recipe=root/'deps/libavif/cmake/Modules/LocalAom.cmake'
-    original=subprocess.check_output(['git','-C',str(root/'deps/libavif'),'show','HEAD:cmake/Modules/LocalAom.cmake'])
+    original_raw=subprocess.check_output(['git','-C',str(root/'deps/libavif'),'show','HEAD:cmake/Modules/LocalAom.cmake'])
+    original=original_raw.replace(b'\r\n',b'\n')
+    if b'\r' in original:
+        raise RuntimeError('Unexpected source line ending')
     old=b'set(CONFIG_LIBYUV 1 CACHE INTERNAL "")'
     if original.count(old) != 1:
         raise RuntimeError('Pinned AOM recipe patch no longer applies')
@@ -110,10 +114,20 @@ def main():
     if original.count(pin)!=1:
         raise RuntimeError('Pinned AOM version recipe no longer applies')
     patched=original.replace(old,b'set(CONFIG_LIBYUV 0 CACHE INTERNAL "")').replace(pin,b'set(AVIF_AOM_GIT_TAG b141d9c45db236335351c8a4b2a14b3ade27c937)')
-    if recipe.read_bytes() not in (original,patched):
-        raise RuntimeError('Unknown dependency recipe modification')
+    checkout=recipe.read_bytes()
+    canonical=checkout.replace(b'\r\n',b'\n')
+    attributes=git(root/'deps/libavif','check-attr','--all','--','cmake/Modules/LocalAom.cmake')
+    newline_check=dict(originalRawSha256=sha(original_raw),originalSha256=sha(original),checkoutSha256=sha(checkout),canonicalCheckoutSha256=sha(canonical),originalBytes=len(original),checkoutBytes=len(checkout),crlfPairs=checkout.count(b'\r\n'),attributes=attributes)
+    (root/'recipe-original.cmake').write_bytes(original_raw)
+    (root/'recipe-checkout.cmake').write_bytes(checkout)
+    (root/'recipe-patched.cmake').write_bytes(patched)
+    (root/'recipe-input.json').write_text(json.dumps(newline_check,indent=2)+'\n',encoding='utf-8')
+    print('RECIPE_INPUT',json.dumps(newline_check),flush=True)
+    if canonical not in (original,patched) or b'\r' in canonical:
+        raise RuntimeError('Unknown dependency recipe modification; see recipe-input.json')
     recipe.write_bytes(patched)
     verify_dependency_edits(root)
+    dependencies['libavif']['checkoutNewlines']=newline_check
     dependencies['libavif']['buildPatch']=dict(path='cmake/Modules/LocalAom.cmake',beforeSha256=sha(original),afterSha256=sha(patched),reason='pin AOM 3.15.3; decoder only, no internal libyuv')
     call(['cmake','-S',here,'-B',root/'cmake','-G','Visual Studio 17 2022','-A','x64',
           '-DCCB_AVIF_SOURCE='+str(root/'deps/libavif'),'-DCCB_AOM_SOURCE='+str(root/'deps/aom')])
