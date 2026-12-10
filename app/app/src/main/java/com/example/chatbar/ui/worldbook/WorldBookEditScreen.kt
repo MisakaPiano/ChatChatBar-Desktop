@@ -442,10 +442,16 @@ fun WorldBookEditScreen(
             title = "原世界书已更新",
             dismissOnClickOutside = false
         ) {
-            CbText("草稿创建后，原世界书已有新改动。请选择覆盖原书或另存为新世界书。", color = ChatBarTheme.colors.mutedForeground)
+            CbText(
+                if (viewModel.representationConflict) "原世界书的扩展数据已有新改动。原书和草稿均已保留，请另存为新世界书或取消。"
+                else "草稿创建后，原世界书已有新改动。请选择覆盖原书或另存为新世界书。",
+                color = ChatBarTheme.colors.mutedForeground
+            )
             Spacer(Modifier.height(12.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CbButton("覆盖原书", { viewModel.saveConflict = false; viewModel.save(::finishSave, forceOverwrite = true) }, modifier = Modifier.fillMaxWidth())
+                if (!viewModel.representationConflict) {
+                    CbButton("覆盖原书", { viewModel.saveConflict = false; viewModel.save(::finishSave, forceOverwrite = true) }, modifier = Modifier.fillMaxWidth())
+                }
                 CbButton("另存为新书", { viewModel.saveConflict = false; viewModel.save(::finishSave, saveAsNew = true) }, modifier = Modifier.fillMaxWidth(), variant = ButtonVariant.Outline)
                 CbButton("取消", { viewModel.saveConflict = false }, modifier = Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost)
             }

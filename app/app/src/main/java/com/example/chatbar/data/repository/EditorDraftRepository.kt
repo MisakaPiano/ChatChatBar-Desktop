@@ -1,6 +1,11 @@
 package com.example.chatbar.data.repository
 
 import com.example.chatbar.data.local.JsonFileStorage
+import com.example.chatbar.data.local.EntityEditRecord
+import com.example.chatbar.data.local.EntityEditSource
+import com.example.chatbar.data.local.EntityItemOrigins
+import com.example.chatbar.data.local.worldBookEditPayload
+import java.io.IOException
 import com.example.chatbar.data.local.entity.CharacterCard
 import com.example.chatbar.data.local.entity.EditorDraft
 import com.example.chatbar.data.local.entity.EditorDraftMode
@@ -31,8 +36,8 @@ class EditorDraftRepository(
         }
     }
 
-    private val _drafts = MutableStateFlow<List<EditorDraft>>(emptyList())
-    val drafts: Flow<List<EditorDraft>> = _drafts.asStateFlow()
+    private val projection = PublishedEntityCache<EditorDraft>(compareByDescending { it.updatedAt }) { it.id }
+    val drafts: Flow<List<EditorDraft>> = projection.values
     private val mutationMutex = Mutex()
 
     private var initialized = false
@@ -44,13 +49,12 @@ class EditorDraftRepository(
     }
 
     private suspend fun refreshCache() {
-        _drafts.value = storage.loadAll(ENTITY_TYPE, EditorDraft.serializer())
-            .sortedByDescending { it.updatedAt }
+        projection.reload { complete -> storage.loadAll(ENTITY_TYPE, EditorDraft.serializer(), requireComplete = complete) }
     }
 
     suspend fun getAll(): List<EditorDraft> {
         initialize()
-        return _drafts.value
+        return projection.current
     }
 
     suspend fun getById(id: String): EditorDraft? {
@@ -63,6 +67,70 @@ class EditorDraftRepository(
 
     suspend fun getLatestNew(type: EditorDraftType): EditorDraft? =
         getAll().firstOrNull { it.entityType == type && it.isNew }
+
+    internal suspend fun getForEdit(id: String): EntityEditRecord<EditorDraft>? {
+        initialize()
+        return storage.loadEntityForEdit(ENTITY_TYPE, id, EditorDraft.serializer()) { it.id }
+    }
+
+    internal suspend fun getForTargetForEdit(type: EditorDraftType, targetId: String?) =
+        getForEdit(draftId(type, targetId))
+
+    internal suspend fun getLatestNewForEdit(type: EditorDraftType): EntityEditRecord<EditorDraft>? =
+        getAll().firstOrNull { it.entityType == type && it.isNew }?.let { getForEdit(it.id) }
+
+    /** Freeze before any lock wait; compare both the DTO and actual raw version. */
+    internal suspend fun saveWorldBookRepresentation(
+        draft: EditorDraft, expected: EditorDraft?, expectedSource: EntityEditSource?,
+        itemOrigins: EntityItemOrigins?, checkCommitAllowed: () -> Unit = {}
+    ): EntityEditRecord<EditorDraft>? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val captured = json.decodeFromString(EditorDraft.serializer(), json.encodeToString(EditorDraft.serializer(), draft))
+        val prior = expected?.let { json.decodeFromString(EditorDraft.serializer(), json.encodeToString(EditorDraft.serializer(), it)) }
+        val origins = itemOrigins?.snapshot()
+        require(captured.entityType == EditorDraftType.WORLD_BOOK && captured.worldBookPayload != null)
+        mutationMutex.withLock {
+            val types = setOfNotNull(ENTITY_TYPE, origins?.source?.entityType)
+            storage.withEntityRepresentations(types) {
+                checkCommitAllowed()
+                val destination = draftId(captured.entityType, captured.targetId)
+                val expectedId = prior?.id ?: destination
+                val existing = read(ENTITY_TYPE, expectedId, EditorDraft.serializer())
+                if (existing != prior) return@withEntityRepresentations null
+                if (prior != null) {
+                    val proof = requireNotNull(expectedSource) { "原草稿缺少精确版本，未覆盖" }
+                    require(proof.entityType == ENTITY_TYPE && proof.id == expectedId && proof.payloadField == null)
+                    sourceFile(proof)
+                }
+                if (destination != expectedId && read(ENTITY_TYPE, destination, EditorDraft.serializer()) != null)
+                    return@withEntityRepresentations null
+                val normalized = captured.copy(id = destination, updatedAt = System.currentTimeMillis())
+                if (origins == null) {
+                    require(prior == null) { "已有草稿没有原文来源，未覆盖" }
+                    publishNew(ENTITY_TYPE, destination, normalized, EditorDraft.serializer(), projection::published, checkCommitAllowed)
+                } else {
+                    val (sourceRaw, beforePayload) = worldBookEditPayload(origins.source, json)
+                    val rendered = renderEditedRepresentation(sourceRaw, beforePayload,
+                        checkNotNull(normalized.worldBookPayload), WorldBook.serializer(), origins)
+                    publishWithRawFields(ENTITY_TYPE, destination, normalized, EditorDraft.serializer(),
+                        prior?.let { file(ENTITY_TYPE, it.id) }, prior,
+                        normalized.copy(worldBookPayload = prior?.worldBookPayload ?: normalized.worldBookPayload),
+                        mapOf("worldBookPayload" to rendered), projection::published,
+                        fieldSources = mapOf("worldBookPayload" to origins.source), containerSource = expectedSource,
+                        checkCommitAllowed = checkCommitAllowed, requireMissing = destination != expectedId)
+                }
+            }
+        }
+    }
+
+    internal suspend fun deleteRepresentationIfUnchanged(draft: EditorDraft, source: EntityEditSource): Boolean =
+        mutationMutex.withLock {
+            storage.withEntityRepresentations(setOf(ENTITY_TYPE)) {
+                if (read(ENTITY_TYPE, draft.id, EditorDraft.serializer()) != draft) return@withEntityRepresentations false
+                require(source.entityType == ENTITY_TYPE && source.id == draft.id && source.payloadField == null)
+                try { sourceFile(source) } catch (error: IOException) { return@withEntityRepresentations false }
+                deletePublished<EditorDraft>(ENTITY_TYPE, draft.id, projection::removed)
+            }
+        }
 
     suspend fun hasDraft(type: EditorDraftType, targetId: String): Boolean =
         getForTarget(type, targetId) != null
@@ -85,20 +153,20 @@ class EditorDraftRepository(
     private suspend fun write(draft: EditorDraft): EditorDraft {
         val now = System.currentTimeMillis()
         val normalized = draft.copy(id = draftId(draft.entityType, draft.targetId), updatedAt = now)
-        storage.saveEntity(ENTITY_TYPE, normalized.id, normalized, EditorDraft.serializer())
+        storage.saveEntityWithPublication(ENTITY_TYPE, normalized.id, normalized, EditorDraft.serializer(), projection::published)
         refreshCache()
         return normalized
     }
 
     suspend fun delete(id: String, requireSuccess: Boolean = false) = mutationMutex.withLock {
-        storage.deleteEntity<EditorDraft>(ENTITY_TYPE, id, requireSuccess)
+        storage.deleteEntityWithPublication<EditorDraft>(ENTITY_TYPE, id, requireSuccess, onRemoved = { projection.removed(id) })
         refreshCache()
     }
 
     suspend fun deleteIfUnchanged(draft: EditorDraft): Boolean = mutationMutex.withLock {
         LocalDataMaintenance.access {
             if (readStrict(draft.id) != draft) return@access false
-            storage.deleteEntity<EditorDraft>(ENTITY_TYPE, draft.id, requireSuccess = true)
+            storage.deleteEntityWithPublication<EditorDraft>(ENTITY_TYPE, draft.id, requireSuccess = true, onRemoved = { projection.removed(draft.id) })
             refreshCache()
             true
         }
@@ -164,7 +232,8 @@ class EditorDraftRepository(
         draftSessionId: String,
         payload: WorldBook,
         base: WorldBook?,
-        openModalState: String? = null
+        openModalState: String? = null,
+        baseUnownedHash: String? = null
     ): EditorDraft = EditorDraft(
         id = draftId(EditorDraftType.WORLD_BOOK, targetId),
         entityType = EditorDraftType.WORLD_BOOK,
@@ -174,7 +243,8 @@ class EditorDraftRepository(
         baseUpdatedAt = base?.updatedAt,
         baseHash = base?.let { hash(it, WorldBook.serializer()) },
         worldBookPayload = payload,
-        openModalState = openModalState
+        openModalState = openModalState,
+        worldBookBaseUnownedHash = baseUnownedHash
     )
 
     fun isChanged(base: CharacterCard?, draft: EditorDraft): Boolean =

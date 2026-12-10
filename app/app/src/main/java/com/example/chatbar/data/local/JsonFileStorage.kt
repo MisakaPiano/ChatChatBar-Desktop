@@ -23,6 +23,10 @@ import java.io.File
 import java.io.InputStream
 import java.io.IOException
 import java.io.OutputStream
+import java.io.Reader
+import java.io.Writer
+import java.nio.charset.CodingErrorAction
+import java.nio.charset.StandardCharsets
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -283,6 +287,59 @@ class JsonFileStorage(private val context: Context) {
         null
     }
 
+    internal fun createWorldBookEditSourceOwner() =
+        RetainedEntitySource.Owner(context.filesDir, context.noBackupFilesDir, "world_books")
+
+    internal suspend fun <T : Any> loadEntityForEdit(
+        entityType: String, id: String, serializer: KSerializer<T>,
+        arrayWitnesses: Set<String> = emptySet(), captureUnownedFingerprint: Boolean = false,
+        retainedSourceOwner: RetainedEntitySource.Owner? = null,
+        identityOf: (T) -> String
+    ): EntityEditRecord<T>? {
+        retainedSourceOwner?.requireStorage(context.filesDir, entityType)
+        var retained: RetainedEntitySource? = null
+        var delivered = false
+        try {
+            val result = mutexFor(entityType).withStorageAccess {
+                withContext(Dispatchers.IO) {
+                    val caller = currentCoroutineContext()
+                    val file = entityFile(entityType, id)
+                    try {
+                        val source = if (retainedSourceOwner == null) null else {
+                            Files.readAttributes(file.toPath(), BasicFileAttributes::class.java)
+                            val original = EntityEditSource(entityType, id,
+                                PreservedEntityJson.rawHash(file) { caller.ensureActive() })
+                            retained = retainedSourceOwner.capture(file, original) { caller.ensureActive() }
+                            original.copy(retained = retained)
+                        }
+                        // Decode every witness from the same immutable bytes when
+                        // retaining a source; an external replacement cannot mix versions.
+                        val pin = source?.let { checkNotNull(it.retained).pin(it, context.filesDir) }
+                        try {
+                            val input = if (source == null) file else checkNotNull(pin).file(source, context.filesDir)
+                            val value = decodeStoredJson(input, serializer)
+                            if (identityOf(value) != id) throw IOException("编辑来源身份不一致")
+                            val witnesses = arrayWitnesses.associateWith { field ->
+                                PreservedEntityJson.unownedArrayItemFingerprints(input, field, serializer.descriptor, json) { caller.ensureActive() }
+                            }
+                            EntityEditRecord(value, source ?: EntityEditSource(entityType, id,
+                                PreservedEntityJson.rawHash(input) { caller.ensureActive() }), witnesses,
+                                if (captureUnownedFingerprint) PreservedEntityJson.unownedFingerprint(input, serializer.descriptor, json) { caller.ensureActive() } else null)
+                        } finally { pin?.close() }
+                    } catch (error: NoSuchFileException) {
+                        if (retained != null) throw error
+                        null
+                    }
+                }
+            }
+            delivered = true
+            return result
+        } finally {
+            // Includes prompt cancellation when an IO result never reaches the caller.
+            if (!delivered) retained?.release()
+        }
+    }
+
     internal suspend fun listEntityIdsUncached(entityType: String): List<String> =
         mutexFor(entityType).withStorageAccess {
             withContext(Dispatchers.IO) {
@@ -330,18 +387,58 @@ class JsonFileStorage(private val context: Context) {
 
     @OptIn(ExperimentalSerializationApi::class)
     private fun <T : Any> writeJsonFile(
-        file: File, entity: T, serializer: KSerializer<T>,
-        checkActive: () -> Unit = {}, onPublished: ((T) -> Unit)? = null
+        file: File, entity: T, serializer: KSerializer<T>, representationFrom: T? = null,
+        representationFile: File = file, checkActive: () -> Unit = {},
+        remappedItemIds: Map<String, List<Pair<String, String>>> = emptyMap(),
+        preserveAllUnowned: Boolean = false,
+        itemOrigins: EntityItemOrigins? = null,
+        onPublished: ((T) -> Unit)? = null,
+        serializationPlan: T = entity,
+        rawFieldFiles: Map<String, File> = emptyMap(),
+        onPublishedRaw: ((T, String, String?, RetainedEntitySource?) -> Unit)? = null,
+        validatePrepared: () -> Unit = {},
+        captureUnownedFingerprint: Boolean = false,
+        capturePreparedSource: ((File, String) -> RetainedEntitySource)? = null
     ) {
         // Android's backup rules exclude the settings file and its interrupted writes.
         val stagingDir = if (file.name == "app_settings.json" && file.parentFile?.name == ENTITIES_DIR) {
             File(file.parentFile, ".app-settings-staging").also { it.mkdirs() }
         } else file.parentFile
         val tempFile = File(stagingDir, ".${file.name}.${UUID.randomUUID()}.tmp")
+        var retained: RetainedEntitySource? = null
+        var committed = false
         try {
             tempFile.outputStream().buffered().use { output ->
-                json.encodeToStream(serializer, entity, output)
+                if (representationFrom == null) json.encodeToStream(serializer, serializationPlan, output)
+                else PreservedEntityJson.rewriteWithRemappedItemIds(representationFile, output, representationFrom,
+                    serializationPlan, serializer, json, remappedItemIds, materializeAbsentFields = true,
+                    itemOrigins = itemOrigins, checkActive = checkActive)
             }
+            for ((field, raw) in rawFieldFiles) {
+                val replaced = File(stagingDir, ".${file.name}.${UUID.randomUUID()}.payload.tmp")
+                try {
+                    replaced.outputStream().buffered().use { output ->
+                        PreservedEntityJson.replaceField(tempFile, field, serializer.descriptor,
+                            raw, output, json, checkActive)
+                    }
+                    Files.move(replaced.toPath(), tempFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                } finally { replaced.delete() }
+            }
+            if (representationFrom != null || rawFieldFiles.isNotEmpty() || capturePreparedSource != null) {
+                val staged = tempFile.inputStream().buffered().use { json.decodeFromStream(serializer, it) }
+                if (staged != entity) throw IOException("扩展字段保全后的已建模数据不一致，原记录未修改")
+                if (preserveAllUnowned &&
+                    PreservedEntityJson.unownedFingerprint(representationFile, serializer.descriptor, json, checkActive) !=
+                    PreservedEntityJson.unownedFingerprint(tempFile, serializer.descriptor, json, checkActive)) {
+                    throw IOException("迁移暂存结果未完整保留原扩展字段，原记录未修改")
+                }
+            }
+            validatePrepared()
+            val publishedUnowned = if (onPublishedRaw != null && captureUnownedFingerprint)
+                PreservedEntityJson.unownedFingerprint(tempFile, serializer.descriptor, json, checkActive) else null
+            val publishedRawHash = if (onPublishedRaw == null && capturePreparedSource == null) null
+                else PreservedEntityJson.rawHash(tempFile, checkActive)
+            retained = capturePreparedSource?.invoke(tempFile, checkNotNull(publishedRawHash))
             checkActive()
             SaveSlotRestoreJournal.captureEntityChange(file)
             checkActive()
@@ -355,9 +452,13 @@ class JsonFileStorage(private val context: Context) {
             } catch (_: AtomicMoveNotSupportedException) {
                 Files.move(tempFile.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
             }
-            // Commit the repository view before storage observers can cancel this job.
+            committed = true
+            // The filesystem is committed. Publish the repository projection
+            // synchronously, before any storage observer can cancel this caller.
+            onPublishedRaw?.invoke(entity, checkNotNull(publishedRawHash), publishedUnowned, retained)
             onPublished?.invoke(entity)
         } finally {
+            if (!committed) retained?.release()
             tempFile.delete()
         }
     }
@@ -376,14 +477,6 @@ class JsonFileStorage(private val context: Context) {
         } as MutableStateFlow<Map<String, T>>
     }
 
-    /**
-     * 保存实体到JSON文件
-     */
-    @OptIn(ExperimentalSerializationApi::class)
-    suspend fun <T : Any> saveEntity(
-        entityType: String, id: String, entity: T, serializer: KSerializer<T>
-    ) = saveEntityWithPublication(entityType, id, entity, serializer)
-
     private fun <T : Any> freezeForPublication(entity: T, serializer: KSerializer<T>): T = try {
         json.decodeFromJsonElement(serializer, json.encodeToJsonElement(serializer, entity)).also {
             if (it != entity) throw IOException("无法冻结待发布内容，未修改文件")
@@ -392,6 +485,17 @@ class JsonFileStorage(private val context: Context) {
         if (error is CancellationException) throw error
         throw IOException("无法冻结待发布内容，未修改文件", error)
     }
+
+    /**
+     * 保存实体到JSON文件
+     */
+    @OptIn(ExperimentalSerializationApi::class)
+    suspend fun <T : Any> saveEntity(
+        entityType: String,
+        id: String,
+        entity: T,
+        serializer: KSerializer<T>
+    ) = saveEntityWithPublication(entityType, id, entity, serializer)
 
     internal suspend fun <T : Any> saveEntityWithPublication(
         entityType: String, id: String, entity: T, serializer: KSerializer<T>,
@@ -408,6 +512,361 @@ class JsonFileStorage(private val context: Context) {
             val flow = getCacheFlow<T>(entityType)
             flow.value = flow.value + (id to planned)
         }
+    }
+
+    /** Hold the participating type locks in the same stable order used by
+     * maintenance. Scope methods never reenter repository/storage locks. */
+    internal suspend fun <T> withEntityRepresentations(
+        types: Set<String>, action: suspend LockedEntityRepresentations.() -> T
+    ): T = com.example.chatbar.domain.backup.LocalDataMaintenance.access {
+        val ordered = types.sorted()
+        suspend fun locked(index: Int): T = if (index < ordered.size) {
+            mutexFor(ordered[index]).withLock { locked(index + 1) }
+        } else withContext(Dispatchers.IO) {
+            val caller = currentCoroutineContext()
+            val scope = LockedEntityRepresentations(types) { caller.ensureActive() }
+            try { scope.action() } finally { scope.finish() }
+        }
+        locked(0)
+    }
+
+    @OptIn(ExperimentalSerializationApi::class)
+    internal inner class LockedEntityRepresentations internal constructor(
+        private val allowed: Set<String>, private val checkActive: () -> Unit
+    ) {
+        private var open = true
+        private val changed = linkedMapOf<String, MutableSet<String>>()
+        private val temporary = mutableListOf<File>()
+        private val capturedOrigins = mutableMapOf<File, Pair<EntityEditSource, String>>()
+        private val retainedPins = mutableMapOf<RetainedEntitySource, RetainedEntitySource.Pin>()
+        // A rendered file is usable only in this locked operation, for its
+        // declared source/version and serializer, with unchanged output bytes.
+        private val renderedOrigins = mutableMapOf<File, Triple<EntityEditSource, String, String>>()
+
+        private fun checked(type: String) {
+            check(open && type in allowed)
+            checkActive()
+        }
+
+        fun file(type: String, id: String): File {
+            checked(type)
+            return entityFile(type, id)
+        }
+
+        fun <T : Any> read(type: String, id: String, serializer: KSerializer<T>): T? {
+            val file = file(type, id)
+            return try { decodeStoredJson(file, serializer) }
+            catch (_: NoSuchFileException) { null }
+            catch (error: Exception) {
+                if (error is CancellationException) throw error
+                throw IOException("无法读取原记录，迁移未覆盖原件", error)
+            }
+        }
+
+        fun <T : Any> captureField(
+            type: String, id: String, field: String, serializer: KSerializer<T>
+        ): File {
+            val original = file(type, id)
+            val dir = File(context.filesDir, ".entity-representation-staging")
+            if (!dir.isDirectory && !dir.mkdirs()) throw IOException("无法创建迁移暂存目录")
+            val copy = File.createTempFile("inline-", ".tmp", dir)
+            temporary += copy
+            copy.outputStream().buffered().use {
+                PreservedEntityJson.copyField(original, field, serializer.descriptor, it, json, checkActive)
+            }
+            return copy
+        }
+
+        fun <T : Any> fingerprint(file: File, serializer: KSerializer<T>): String {
+            check(open); checkActive()
+            return PreservedEntityJson.unownedFingerprint(file, serializer.descriptor, json, checkActive)
+        }
+
+        fun <T : Any> publish(
+            type: String, id: String, planned: T, serializer: KSerializer<T>,
+            source: File, current: T,
+            remappedItemIds: Map<String, List<Pair<String, String>>> = emptyMap(),
+            requireMissing: Boolean = false, preserveAllUnowned: Boolean = false,
+            onPublished: ((T) -> Unit)? = null,
+            onPublishedEdit: ((EntityEditRecord<T>) -> Unit)? = null,
+            retainedSourceOwner: RetainedEntitySource.Owner? = null,
+            checkCommitAllowed: () -> Unit = {}
+        ) {
+            // Validate before write revision, staged output, projection or publication.
+            retainedSourceOwner?.requireStorage(context.filesDir, type)
+            val captured = if (onPublished == null && onPublishedEdit == null) planned else freezeForPublication(planned, serializer)
+            checkCommitAllowed()
+            val destination = file(type, id)
+            if (requireMissing) {
+                try {
+                    Files.readAttributes(destination.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+                    throw IOException("目标已存在，未覆盖原记录")
+                } catch (_: NoSuchFileException) { }
+            }
+            // Callers read the source under these same locks. Do not decode it
+            // again to compare DTOs: absent time defaults can legitimately be
+            // evaluated at a different instant. Staged output is fully decoded
+            // and checked against planned before any publication instead.
+            changed.getOrPut(type) {
+                entityWriteRevisions[type] = entityWriteRevision(type) + 1
+                linkedSetOf()
+            } += id
+            writeJsonFile(destination, captured, serializer, representationFrom = current,
+                representationFile = source, checkActive = { checkActive(); checkCommitAllowed() },
+                remappedItemIds = remappedItemIds, preserveAllUnowned = preserveAllUnowned, onPublished = onPublished,
+                captureUnownedFingerprint = onPublishedEdit != null,
+                capturePreparedSource = retainedSourceOwner?.let { owner -> { staged, hash ->
+                    owner.capture(staged, EntityEditSource(type, id, hash)) { checkActive(); checkCommitAllowed() }
+                } },
+                onPublishedRaw = onPublishedEdit?.let { callback -> { value, raw, fingerprint, retained ->
+                    callback(EntityEditRecord(value, EntityEditSource(type, id, raw, retained = retained), unownedFingerprint = fingerprint))
+                } })
+            val flow = getCacheFlow<T>(type)
+            flow.value = flow.value + (id to captured)
+        }
+
+        fun sourceFile(source: EntityEditSource): File {
+            checked(source.entityType)
+            val original = source.retained?.let { retained ->
+                retainedPins.getOrPut(retained) { retained.pin(source, context.filesDir) }.file(source, context.filesDir)
+            } ?: entityFile(source.entityType, source.id)
+            if (PreservedEntityJson.rawHash(original, checkActive) != source.rawSha256) {
+                throw IOException("编辑来源已变化，原件未修改")
+            }
+            return original
+        }
+
+        fun <T : Any> captureEditField(source: EntityEditSource, containerSerializer: KSerializer<T>): File {
+            sourceFile(source)
+            val field = requireNotNull(source.payloadField)
+            require(containerSerializer.descriptor.getElementIndex(field) >= 0) {
+                "编辑原文必须来自已声明的字段"
+            }
+            val captured = captureField(source.entityType, source.id, field, containerSerializer)
+            sourceFile(source)
+            capturedOrigins[captured] = source to PreservedEntityJson.rawHash(captured, checkActive)
+            return captured
+        }
+
+        fun <T : Any> renderEditedRepresentation(
+            source: File, current: T, planned: T, serializer: KSerializer<T>,
+            origins: EntityItemOrigins
+        ): File {
+            val proof = origins.snapshot()
+            val before = freezeForPublication(current, serializer)
+            val after = freezeForPublication(planned, serializer)
+            check(open); checkActive()
+            val root = sourceFile(proof.source)
+            if (proof.source.payloadField == null) {
+                require(source.canonicalFile == root.canonicalFile) { "原文文件与来源不一致" }
+            } else {
+                val captured = requireNotNull(capturedOrigins[source]) { "嵌入原文没有验证来源" }
+                require(captured.first == proof.source && captured.second ==
+                    PreservedEntityJson.rawHash(source, checkActive)) { "嵌入原文不属于此已验证来源" }
+            }
+            val directory = File(context.filesDir, ".entity-representation-staging")
+            if (!directory.isDirectory && !directory.mkdirs()) throw IOException("无法创建原文暂存目录")
+            val output = File.createTempFile("edited-", ".tmp", directory)
+            temporary += output
+            val effective = proof.copy(source = proof.source.copy(
+                rawSha256 = PreservedEntityJson.rawHash(source, checkActive), payloadField = null))
+            output.outputStream().buffered().use {
+                PreservedEntityJson.rewriteWithRemappedItemIds(source, it, before, after,
+                    serializer, json, emptyMap(), materializeAbsentFields = true,
+                    itemOrigins = effective, checkActive = checkActive)
+            }
+            val decoded = output.inputStream().buffered().use { json.decodeFromStream(serializer, it) }
+            if (decoded != after) throw IOException("暂存原文与编辑计划不一致，原件未修改")
+            renderedOrigins[output] = Triple(proof.source,
+                PreservedEntityJson.rawHash(output, checkActive), serializer.descriptor.serialName)
+            return output
+        }
+
+        fun <T : Any> publishWithRawFields(
+            type: String, id: String, planned: T, serializer: KSerializer<T>,
+            sourceFile: File?, current: T?, serializationPlan: T,
+            fields: Map<String, File>, onPublished: ((T) -> Unit)? = null,
+            fieldSources: Map<String, EntityEditSource> = emptyMap(),
+            containerSource: EntityEditSource? = null,
+            checkCommitAllowed: () -> Unit = {},
+            requireMissing: Boolean = false
+        ): EntityEditRecord<T> {
+            val rawFields = fields.toMap()
+            val declaredSources = fieldSources.toMap()
+            val captured = freezeForPublication(planned, serializer)
+            val plan = freezeForPublication(serializationPlan, serializer)
+            val previous = current?.let { freezeForPublication(it, serializer) }
+            val destination = file(type, id)
+            require(rawFields.isNotEmpty() && rawFields.keys == declaredSources.keys) {
+                "每个原文字段都必须声明其实际编辑来源"
+            }
+            // Existing wrappers are same-identity edits with an exact version.
+            // A new wrapper must still be absent; copying a source payload is
+            // explicit in declaredSources rather than inferred from DTO equality.
+            require((sourceFile == null) == (current == null))
+            fun validateSources() {
+                checkCommitAllowed()
+                if (sourceFile == null || requireMissing) {
+                    if (sourceFile == null) require(containerSource == null)
+                    try {
+                        Files.readAttributes(destination.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+                        throw IOException("目标已存在，未覆盖原记录")
+                    } catch (_: NoSuchFileException) { }
+                }
+                if (sourceFile != null) {
+                    val proof = requireNotNull(containerSource) { "原草稿缺少版本凭据" }
+                    require(proof.entityType == type && (proof.id == id || requireMissing) && proof.payloadField == null)
+                    val verified = this.sourceFile(proof)
+                    require(sourceFile.canonicalFile == verified.canonicalFile)
+                }
+                for ((field, raw) in rawFields) {
+                    val index = serializer.descriptor.getElementIndex(field)
+                    require(index >= 0) { "目标原文字段未声明" }
+                    val proof = requireNotNull(renderedOrigins[raw]) { "原文字段没有已验证的渲染凭据" }
+                    require(proof.first == declaredSources.getValue(field)) { "原文渲染与声明来源不一致" }
+                    this.sourceFile(proof.first)
+                    require(proof.second == PreservedEntityJson.rawHash(raw, checkActive)) { "渲染原文已变化" }
+                    require(serializer.descriptor.getElementDescriptor(index).serialName.removeSuffix("?") == proof.third) {
+                        "原文渲染与目标声明类型不一致"
+                    }
+                }
+            }
+            validateSources()
+            changed.getOrPut(type) {
+                entityWriteRevisions[type] = entityWriteRevision(type) + 1
+                linkedSetOf()
+            } += id
+            var receipt: EntityEditRecord<T>? = null
+            writeJsonFile(destination, captured, serializer, representationFrom = previous,
+                representationFile = sourceFile ?: destination, checkActive = { checkActive(); checkCommitAllowed() },
+                onPublished = onPublished, serializationPlan = plan,
+                onPublishedRaw = { value, raw, _, _ -> receipt = EntityEditRecord(value, EntityEditSource(type, id, raw)) },
+                rawFieldFiles = rawFields, validatePrepared = ::validateSources)
+            val flow = getCacheFlow<T>(type)
+            flow.value = flow.value + (id to captured)
+            return checkNotNull(receipt)
+        }
+
+        /** A first draft has no prior representation to inherit. Never overwrite. */
+        fun <T : Any> publishNew(
+            type: String, id: String, planned: T, serializer: KSerializer<T>,
+            onPublished: ((T) -> Unit)? = null, checkCommitAllowed: () -> Unit = {}
+        ): EntityEditRecord<T> {
+            val captured = freezeForPublication(planned, serializer)
+            val destination = file(type, id)
+            try {
+                Files.readAttributes(destination.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+                throw IOException("目标已存在，未覆盖原记录")
+            } catch (_: NoSuchFileException) { }
+            checkCommitAllowed()
+            changed.getOrPut(type) { entityWriteRevisions[type] = entityWriteRevision(type) + 1; linkedSetOf() } += id
+            var receipt: EntityEditRecord<T>? = null
+            writeJsonFile(destination, captured, serializer, checkActive = { checkActive(); checkCommitAllowed() },
+                onPublished = onPublished,
+                onPublishedRaw = { value, raw, _, _ -> receipt = EntityEditRecord(value, EntityEditSource(type, id, raw)) })
+            val flow = getCacheFlow<T>(type)
+            flow.value = flow.value + (id to captured)
+            return checkNotNull(receipt)
+        }
+
+        /** The caller has checked its exact source and snapshot under these locks. */
+        fun <T : Any> deletePublished(type: String, id: String, onRemoved: (String) -> Unit): Boolean {
+            val target = file(type, id)
+            try { Files.readAttributes(target.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS) }
+            catch (_: NoSuchFileException) { return false }
+            checkActive()
+            SaveSlotRestoreJournal.captureEntityChange(target)
+            Files.delete(target.toPath())
+            changed.getOrPut(type) { entityWriteRevisions[type] = entityWriteRevision(type) + 1; linkedSetOf() } += id
+            onRemoved(id)
+            val flow = getCacheFlow<T>(type)
+            flow.value = flow.value - id
+            return true
+        }
+
+        internal fun finish() {
+            open = false
+            try {
+                temporary.forEach { it.delete() }
+                changed.forEach { (type, ids) ->
+                    entityWriteSignals[type]?.update { it.copy(revision = it.revision + 1, changedIds = ids.toSet()) }
+                }
+            } finally {
+                retainedPins.values.forEach { it.close() }
+                retainedPins.clear()
+            }
+        }
+    }
+
+
+    /** Ordinary edit of this identity. Explicit replacement keeps saveEntity semantics. */
+    @OptIn(ExperimentalSerializationApi::class)
+    internal suspend fun <T : Any> saveEntityPreservingRepresentation(
+        entityType: String, id: String, entity: T, serializer: KSerializer<T>,
+        itemOrigins: EntityItemOrigins? = null,
+        onPublished: ((T) -> Unit)? = null,
+        checkCommitAllowed: () -> Unit = {},
+        captureUnownedFingerprint: Boolean = false,
+        retainedSourceOwner: RetainedEntitySource.Owner? = null,
+        identityOf: (T) -> String
+    ): EntityEditRecord<T> = withContext(Dispatchers.IO) {
+      retainedSourceOwner?.requireStorage(context.filesDir, entityType)
+      // Freeze caller-owned lists before waiting for the storage lock.
+      val request = currentCoroutineContext()
+      request.ensureActive()
+      checkCommitAllowed()
+      val origins = itemOrigins?.snapshot()
+      val planned = if (origins == null && onPublished == null) entity else try {
+          json.decodeFromJsonElement(serializer, json.encodeToJsonElement(serializer, entity)).also {
+              if (it != entity) throw IOException("编辑计划无法完整冻结，未修改文件")
+          }
+      } catch (error: Exception) {
+          if (error is CancellationException) throw error
+          throw IOException("无法冻结编辑计划及其来源，未修改文件", error)
+      }
+      mutateEntities(entityType, changedIds = { setOf(id) }) {
+        withContext(Dispatchers.IO) {
+            val caller = currentCoroutineContext()
+            caller.ensureActive()
+            checkCommitAllowed()
+            require(identityOf(planned) == id)
+            val file = entityFile(entityType, id)
+            val current = try {
+                decodeStoredJson(file, serializer)
+            } catch (_: NoSuchFileException) {
+                null
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                throw IOException("无法读取待编辑的原记录，未修改文件；明确覆盖请使用替换入口", error)
+            }
+            if (current != null && identityOf(current) != id) {
+                throw IOException("原记录身份与待编辑对象不一致，未修改文件")
+            }
+            if (origins != null && (current == null || origins.source.payloadField != null || origins.source.entityType != entityType ||
+                    origins.source.id != id)) {
+                throw IOException("编辑来源不存在或不属于当前记录，未修改文件")
+            }
+            var receipt: EntityEditRecord<T>? = null
+            try {
+                writeJsonFile(file, planned, serializer, representationFrom = current,
+                    itemOrigins = origins, onPublished = onPublished,
+                    captureUnownedFingerprint = captureUnownedFingerprint,
+                    capturePreparedSource = retainedSourceOwner?.let { owner -> { staged, hash ->
+                        owner.capture(staged, EntityEditSource(entityType, id, hash)) { caller.ensureActive(); checkCommitAllowed() }
+                    } },
+                    onPublishedRaw = { value, raw, fingerprint, retained ->
+                        receipt = EntityEditRecord(value, EntityEditSource(entityType, id, raw, retained = retained), unownedFingerprint = fingerprint)
+                    }, checkActive = { caller.ensureActive(); checkCommitAllowed() })
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                if (error is IOException) throw error
+                throw IOException("无法安全保留原记录扩展字段，未修改文件", error)
+            }
+            val flow = getCacheFlow<T>(entityType)
+            flow.value = flow.value + (id to planned)
+            checkNotNull(receipt)
+        }
+      }
     }
 
     /**
