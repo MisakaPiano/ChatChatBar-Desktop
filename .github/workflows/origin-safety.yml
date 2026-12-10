@@ -13,7 +13,7 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: r07-before-editor2
+          - label: r07-before-editor2-capture
             source: 279aca3a1fd760cc4ee33aee14f528e47ee48852
             prepare: prepare-r07-entry.py
             filters: --tests com.example.chatbar.data.repository.R07WorldBookSaveEntryHostTest

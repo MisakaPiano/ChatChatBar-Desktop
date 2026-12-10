@@ -28,11 +28,19 @@ class R07WorldBookSaveEntryHostTest {
     @get:Rule val method = TestName()
     private lateinit var app: ChatBarApp
     private val models = mutableListOf<WorldBookEditViewModel>()
+    private val uncaught = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+    private var originalHandler: Thread.UncaughtExceptionHandler? = null
     private val json = Json { ignoreUnknownKeys = true }
     private val raw = """{"id":"w","name":"Synthetic book","createdAt":1,"updatedAt":1,"futureRoot":{"raw":2e+05},"entries":[{"id":"repeat","content":"First","futureEntry":{"owner":"left"}},{"id":"repeat","content":"Second","futureEntry":{"owner":"right"}}]}"""
     private val bookFile get() = File(app.filesDir, "entities/world_books/w.json")
 
     @Before fun setup() {
+        originalHandler = Thread.getDefaultUncaughtExceptionHandler()
+        // Preserve unexpected background exceptions as failing test evidence,
+        // instead of letting the worker exit before JUnit can report the cause.
+        Thread.setDefaultUncaughtExceptionHandler { _, failure ->
+            uncaught.add(failure); failure.printStackTrace()
+        }
         val base = RuntimeEnvironment.getApplication()
         app = ChatBarApp()
         ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java)
@@ -46,18 +54,24 @@ class R07WorldBookSaveEntryHostTest {
     }
 
     @After fun stop() {
-        models.forEach { it.viewModelScope.cancel() }
-        if (::app.isInitialized) {
-            app.applicationScope.cancel()
-            runCatching { app.voicePlaybackController.stop() }
+        try {
+            models.forEach { it.viewModelScope.cancel() }
+            if (::app.isInitialized) {
+                app.applicationScope.cancel()
+                runCatching { app.voicePlaybackController.stop() }
+            }
+            if (uncaught.isNotEmpty()) throw AssertionError("Unexpected background failure", uncaught.first())
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(originalHandler)
         }
     }
 
     private fun drive(condition: () -> Boolean) {
         val deadline = System.nanoTime() + 20_000_000_000L
-        while (!condition() && System.nanoTime() < deadline) {
+        while (!condition() && uncaught.isEmpty() && System.nanoTime() < deadline) {
             Shadows.shadowOf(Looper.getMainLooper()).idle(); Thread.yield()
         }
+        if (uncaught.isNotEmpty()) throw AssertionError("Unexpected background failure while driving actual editor", uncaught.first())
         assertTrue("Actual editor did not reach the required state", condition())
     }
 
