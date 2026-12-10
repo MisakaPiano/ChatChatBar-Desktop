@@ -13,7 +13,7 @@ jobs:
       matrix:
         include:
           - label: fixed
-            source: 1257a739e329e93eb4c38b2684d6da4a6f357281
+            source: 8b8aa789a70b0e219040502631b5f23f3af27651
             filters: --tests com.example.chatbar.domain.card.RepeatedWorldBookItemOriginTest --tests com.example.chatbar.domain.card.RepeatedCharacterItemOriginTest --tests com.example.chatbar.data.local.PreservedEntityJsonTest --tests com.example.chatbar.data.repository.RepositoryRawSaveIntentTest --tests com.example.chatbar.domain.card.WorldBookDuplicateRawTest --tests com.example.chatbar.domain.card.WorldBookCopyPublicationTest --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
@@ -43,7 +43,7 @@ jobs:
         working-directory: app
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest ${{ matrix.filters }} --tests com.example.chatbar.data.local.EntityItemOriginWitnessTest --tests com.example.chatbar.data.repository.RepositoryPublicationCancellationTest --tests com.example.chatbar.data.repository.RepositoryMutationCancellationTest --tests com.example.chatbar.data.repository.PublishedEntityCacheTest --tests com.example.chatbar.data.repository.RepositoryPublicationAdjacentBoundaryTest --tests com.example.chatbar.data.repository.RepositoryIncompleteRefreshTest --tests com.example.chatbar.domain.card.WorldBookMigrationCancellationProjectionTest --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+          ./gradlew :app:testDebugUnitTest ${{ matrix.filters }} --tests com.example.chatbar.data.local.EntityItemOriginWitnessTest --tests com.example.chatbar.data.repository.RepositoryPublicationCancellationTest --tests com.example.chatbar.data.repository.RepositoryMutationCancellationTest --tests com.example.chatbar.data.repository.PublishedEntityCacheTest --tests com.example.chatbar.data.repository.RepositoryPublicationAdjacentBoundaryTest --tests com.example.chatbar.data.repository.RepositoryIncompleteRefreshTest --tests com.example.chatbar.domain.card.WorldBookMigrationCancellationProjectionTest --tests com.example.chatbar.data.repository.RepositoryInitialPublicationSnapshotTest --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
       - name: Preserve actual source and originals even on failure
         if: always()
         run: |
@@ -53,7 +53,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: publication-adjacent-fixed-original
+          name: snapshot-completeness-fixed-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/test-results/testDebugUnitTest/
