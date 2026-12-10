@@ -109,6 +109,7 @@ class WorldBookEditViewModel(
     routeDraftId: String
 ) : ViewModel() {
     private val repository = ChatBarApp.instance.worldBookRepository
+    private val retainedSources = repository.createEditSourceOwner()
     private val characterRepository = ChatBarApp.instance.characterRepository
     private val draftRepository = ChatBarApp.instance.editorDraftRepository
     private val settingsRepository = ChatBarApp.instance.settingsRepository
@@ -207,6 +208,9 @@ class WorldBookEditViewModel(
         private set
 
     init {
+        // Completion runs after in-flight draft/formal children finish, including
+        // their non-cancellable admitted publication and cleanup sections.
+        checkNotNull(viewModelScope.coroutineContext[Job]).invokeOnCompletion { retainedSources.close() }
         load()
         observeDiscardedDrafts()
         loadCharacterCards()
@@ -712,7 +716,7 @@ class WorldBookEditViewModel(
             draftRecord?.let(draftSnapshots::rememberSource)
             val draft = draftRecord?.value
             if (loadingId != null) {
-                val source = repository.getForEdit(loadingId)
+                val source = repository.getForEdit(loadingId, retainedSources)
                 val book = source?.value
                 baseBook = book
                 baseUnownedHash = source?.unownedFingerprint
@@ -793,10 +797,12 @@ class WorldBookEditViewModel(
         if (!draftReady || _isSaving.value) return
         draftReady = false
         viewModelScope.launch {
+            var unadoptedSource: com.example.chatbar.data.local.RetainedEntitySource? = null
             try {
                 draftJob?.cancelAndJoin()
                 draftJob = null
-                val savedSource = activeWorldBookId?.let { repository.getForEdit(it) }
+                val savedSource = activeWorldBookId?.let { repository.getForEdit(it, retainedSources) }
+                unadoptedSource = savedSource?.source?.retained
                 val savedBook = savedSource?.value
                 draftWrites.withLock { draftSnapshots.remove(draftRepository, restoreDraft ?: ignoredDraft) }
                 ignoredDraft = null
@@ -804,6 +810,7 @@ class WorldBookEditViewModel(
                 baseBook = savedBook
                 baseUnownedHash = savedSource?.unownedFingerprint
                 applyBook(savedBook, savedSource?.source)
+                unadoptedSource = null
                 draftSavedAt = null
                 saveConflict = false
                 sourceDeleted = false
@@ -820,6 +827,7 @@ class WorldBookEditViewModel(
                 draftError = "清除草稿失败：${error.message}"
                 return@launch
             } finally {
+                unadoptedSource?.release()
                 draftReady = true
             }
             onDone?.invoke()
@@ -889,10 +897,15 @@ class WorldBookEditViewModel(
                 withContext(NonCancellable) {
                     val captured = entryOrigins.snapshot(book.entries.size)
                     val saved = if (captured.origins == null) {
-                        repository.saveForEditor(book, checkCommitAllowed = { savingContext.ensureActive() })
+                        repository.saveForEditor(book, retainedSourceOwner = retainedSources,
+                            checkCommitAllowed = { savingContext.ensureActive() })
                     } else repository.saveFromEditorRepresentation(book, captured.origins,
-                        targetRecord?.source, baseUnownedHash) { savingContext.ensureActive() }
-                    check(entryOrigins.adoptPublished(saved.source, captured)) { "文件已保存但编辑来源已切换，请重新打开" }
+                        targetRecord?.source, baseUnownedHash, retainedSources) { savingContext.ensureActive() }
+                    if (!entryOrigins.adoptPublished(saved.source, captured)) {
+                        saved.source.retained?.release()
+                        error("文件已保存但编辑来源已切换，请重新打开")
+                    }
+                    retainedSources.keepOnly(saved.source.retained)
                     _worldBook.value = saved.value
                     baseBook = saved.value
                     baseUnownedHash = saved.unownedFingerprint
@@ -913,7 +926,7 @@ class WorldBookEditViewModel(
                 }
             } catch (error: CancellationException) {
                 throw error
-            } catch (error: com.example.chatbar.data.repository.WorldBookUnknownDataConflictException) {
+            } catch (error: com.example.chatbar.data.repository.WorldBookRepresentationConflictException) {
                 representationConflict = true
                 saveConflict = true
                 draftError = error.message
@@ -1142,6 +1155,9 @@ class WorldBookEditViewModel(
                 check(entryOrigins.adoptPublished(saved.source.copy(payloadField = "worldBookPayload"), captured)) {
                     "草稿已保存，但当前编辑来源已重置，请重新打开"
                 }
+                // A durable draft now owns its original representation. Do not
+                // retain a fallback which could resurrect a discarded draft.
+                retainedSources.keepOnly(null)
                 ignoredDraft = null
                 draftSavedAt = saved.value.updatedAt
                 draftError = null
@@ -1205,6 +1221,7 @@ class WorldBookEditViewModel(
         entries.clear()
         entries.addAll(book.entries)
         entryOrigins.reset(source, book.entries.size)
+        retainedSources.keepOnly(source?.retained)
         importedCharacterSections = null
     }
 

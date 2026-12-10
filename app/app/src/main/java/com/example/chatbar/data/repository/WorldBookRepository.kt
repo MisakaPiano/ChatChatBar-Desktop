@@ -9,7 +9,9 @@ import com.example.chatbar.data.local.entity.WorldBook
 import kotlinx.coroutines.flow.Flow
 import java.io.IOException
 
-internal class WorldBookUnknownDataConflictException : IOException("原世界书的扩展数据已变化，未覆盖；请保留为新副本")
+internal open class WorldBookRepresentationConflictException(message: String) : IOException(message)
+internal class WorldBookSourceVersionConflictException : WorldBookRepresentationConflictException("原世界书已变化，未覆盖；请保留为新副本")
+internal class WorldBookUnknownDataConflictException : WorldBookRepresentationConflictException("原世界书的扩展数据已变化，未覆盖；请保留为新副本")
 
 class WorldBookRepository(private val storage: JsonFileStorage) {
 
@@ -49,8 +51,13 @@ class WorldBookRepository(private val storage: JsonFileStorage) {
         refreshCache()
     }
 
-    internal suspend fun getForEdit(id: String) = storage.loadEntityForEdit(
-        ENTITY_TYPE, id, WorldBook.serializer(), captureUnownedFingerprint = true) { it.id }
+    internal fun createEditSourceOwner() = storage.createWorldBookEditSourceOwner()
++
++    internal suspend fun getForEdit(id: String,
++        retainedSourceOwner: com.example.chatbar.data.local.RetainedEntitySource.Owner? = null
++    ) = storage.loadEntityForEdit(
++        ENTITY_TYPE, id, WorldBook.serializer(), captureUnownedFingerprint = true,
++        retainedSourceOwner = retainedSourceOwner) { it.id }
 
     internal suspend fun saveWithItemOrigins(book: WorldBook, origins: com.example.chatbar.data.local.EntityItemOrigins) =
         saveForEditor(book, origins)
@@ -59,11 +66,15 @@ class WorldBookRepository(private val storage: JsonFileStorage) {
      * A tracked editor must not adopt some later writer's file as its own save. */
     internal suspend fun saveForEditor(book: WorldBook,
         origins: com.example.chatbar.data.local.EntityItemOrigins? = null,
+        retainedSourceOwner: com.example.chatbar.data.local.RetainedEntitySource.Owner? = null,
         checkCommitAllowed: () -> Unit = {}
     ): com.example.chatbar.data.local.EntityEditRecord<WorldBook> {
+        // A retained-source receipt must have no fallible collection read after commit.
+        if (retainedSourceOwner != null) initialize()
         val saved = storage.saveEntityPreservingRepresentation(ENTITY_TYPE, book.id,
             book.copy(updatedAt = System.currentTimeMillis()), WorldBook.serializer(), origins, projection::published,
-            checkCommitAllowed = checkCommitAllowed, captureUnownedFingerprint = true) { it.id }
+            checkCommitAllowed = checkCommitAllowed, captureUnownedFingerprint = true,
+            retainedSourceOwner = retainedSourceOwner) { it.id }
         // All regular repository mutations synchronously maintain this projection.
         // First use still loads the rest of the collection; a warm tracked save
         // returns its exact commit receipt without a second full-library read.
@@ -73,7 +84,9 @@ class WorldBookRepository(private val storage: JsonFileStorage) {
 
     internal suspend fun saveFromEditorRepresentation(
         book: WorldBook, itemOrigins: EntityItemOrigins, expectedTarget: EntityEditSource?,
-        baseUnownedHash: String?, checkCommitAllowed: () -> Unit
+        baseUnownedHash: String?,
+        retainedSourceOwner: com.example.chatbar.data.local.RetainedEntitySource.Owner? = null,
+        checkCommitAllowed: () -> Unit
     ): EntityEditRecord<WorldBook> {
         val planned = storage.json.decodeFromString(WorldBook.serializer(), storage.json.encodeToString(WorldBook.serializer(), book))
         val origins = itemOrigins.snapshot()
@@ -90,6 +103,13 @@ class WorldBookRepository(private val storage: JsonFileStorage) {
                 sourceFile(expectedTarget)
                 if (current == null) throw IOException("原世界书已删除，请另存新副本")
             }
+            if (current != null && origins.source.entityType == ENTITY_TYPE) {
+                // A retained original permits recovery into a missing new ID,
+                // never permission to overwrite a newer or unrelated live record.
+                if (origins.source.id != planned.id ||
+                    (origins.source.retained != null && expectedTarget?.rawSha256 != origins.source.rawSha256))
+                    throw WorldBookSourceVersionConflictException()
+            }
             val (raw, before) = worldBookEditPayload(origins.source, storage.json)
             if (current != null && origins.source.entityType == "edit_drafts") {
                 val baseline = baseUnownedHash ?: fingerprint(raw, WorldBook.serializer())
@@ -101,7 +121,7 @@ class WorldBookRepository(private val storage: JsonFileStorage) {
             publish(ENTITY_TYPE, planned.id, planned, WorldBook.serializer(), rendered, planned,
                 requireMissing = expectedTarget == null, preserveAllUnowned = true,
                 onPublished = projection::published, onPublishedEdit = { receipt = it },
-                checkCommitAllowed = checkCommitAllowed)
+                retainedSourceOwner = retainedSourceOwner, checkCommitAllowed = checkCommitAllowed)
             checkNotNull(receipt)
         }
     }

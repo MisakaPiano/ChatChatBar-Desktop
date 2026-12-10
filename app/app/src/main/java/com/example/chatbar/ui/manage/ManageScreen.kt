@@ -1387,20 +1387,22 @@ private fun WorldBookTab(
     var menuBook by remember { mutableStateOf<WorldBook?>(null) }
     var showPresets by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
-    val newDrafts = drafts.filter { it.isNew }
-    LaunchedEffect(focusedId, books.map { it.id }, showPresets, presets.size, newDrafts.size) {
+    val bookIds = books.mapTo(mutableSetOf()) { it.id }
+    val recoverableDrafts = drafts.filter { it.isNew || (it.targetId != null && it.targetId !in bookIds) }
+    LaunchedEffect(focusedId, books.map { it.id }, showPresets, presets.size, recoverableDrafts.size) {
         val bookIndex = books.indexOfFirst { it.id == focusedId }
         if (focusedId != null && bookIndex >= 0) {
-            val prefix = newDrafts.size + 1 + if (showPresets) presets.size else 0
+            val prefix = recoverableDrafts.size + 1 + if (showPresets) presets.size else 0
             listState.animateScrollToItem(prefix + bookIndex)
             onFocusApplied()
         }
     }
     LazyColumn(state = listState, contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        items(newDrafts, key = { "draft-${it.id}" }) { draft ->
+        items(recoverableDrafts, key = { "draft-${it.id}" }) { draft ->
             EntityRow(
                 title = draft.title,
-                subtitle = "未完成新建草稿 · ${draftTimeLabel(draft.updatedAt)}",
+                subtitle = if (draft.isNew) "未完成新建草稿 · ${draftTimeLabel(draft.updatedAt)}"
+                    else "编辑草稿 · 打开检查来源 · ${draftTimeLabel(draft.updatedAt)}",
                 badge = "草稿",
                 onClick = { onOpenDraft(draft) },
                 actions = {

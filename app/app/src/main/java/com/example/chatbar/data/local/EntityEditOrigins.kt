@@ -6,7 +6,9 @@ internal data class EntityEditSource(
     val id: String,
     val rawSha256: String,
     /** Null is a whole entity; a declared editor payload is rooted in its draft record. */
-    val payloadField: String? = null
+    val payloadField: String? = null,
+    /** Process-local captured representation; never a persisted field or caller path. */
+    val retained: RetainedEntitySource? = null
 )
 
 internal data class EntityEditRecord<T>(val value: T, val source: EntityEditSource,
