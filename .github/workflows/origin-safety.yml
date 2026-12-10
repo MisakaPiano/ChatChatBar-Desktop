@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: studio-projection-final52
-            source: 8bbf2f5ec27341806423a1deb9af554b689daf63
+          - label: studio-projection-cancellation1
+            source: 64dddafa2358e2a96921d8a20b437431cee45401
             prepare: prepare-studio-projection.py
-            filters: --tests com.example.chatbar.domain.backup.BackupStudioProjectionTest --tests com.example.chatbar.domain.backup.BackupStudioProjectionAdmissionTest --tests com.example.chatbar.domain.backup.BackupExportSelectionTest --tests com.example.chatbar.domain.backup.BackupJsonStreamTest
+            filters: --tests com.example.chatbar.domain.backup.BackupStudioProjectionTest.cancellationWhileStreamingUnknownSettingValuePropagatesWithoutEditingSource
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -29,7 +29,7 @@ jobs:
           git checkout --detach ${{ matrix.source }}
           mkdir -p tools
           cp -R "$RUNNER_TEMP/origin-safety" tools/
-          python3 tools/origin-safety/${{ matrix.prepare }} '${{ matrix.source }}' '${{ matrix.filters }}' '${{ matrix.filters }}'
+          python3 tools/origin-safety/${{ matrix.prepare }} '${{ matrix.source }}' '${{ matrix.filters }}' '${{ matrix.filters }}' '${{ matrix.filters }}'
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
