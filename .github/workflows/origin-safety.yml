@@ -13,8 +13,8 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: old
-            source: fa25f101746b4559302aabcdf434987c3429c681
+          - label: fixed
+            source: 5c8b9e0bc60b3a8fcccf53c1759d6d27c096828e
             prepare: prepare-origin-witness.py
             filters: --tests com.example.chatbar.domain.card.PresetIdentitySelectionTest --tests com.example.chatbar.domain.card.WorldBookReusePolicyTest
     env:
@@ -55,7 +55,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: preset-identity-before-original
+          name: preset-identity-fixed-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/test-results/testDebugUnitTest/
