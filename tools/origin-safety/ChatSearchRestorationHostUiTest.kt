@@ -18,6 +18,7 @@ import androidx.activity.ComponentActivity
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import com.example.chatbar.ChatBarApp
@@ -906,6 +907,40 @@ class ChatSearchRestorationHostUiTest {
         rule.waitUntil(15_000){rule.onAllNodesWithContentDescription("搜索此会话").fetchSemanticsNodes().isNotEmpty() && rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)).fetchSemanticsNodes().isNotEmpty()}
         rule.waitForIdle();rule.mainClock.advanceTimeBy(500);effectDispatcher.scheduler.runCurrent();rule.waitForIdle()
         hierarchy("actual-nav-after-restore")
+        assertEquals("Actual restored Home search route must retain later bookmark",key,actualListState().layoutInfo.visibleItemsInfo.first().key)
+        assertEquals(offset,actualListState().firstVisibleItemScrollOffset)
+        rule.onNodeWithContentDescription("返回").performClick()
+        rule.waitUntil(15_000){rule.onAllNodesWithContentDescription("搜索会话与消息").fetchSemanticsNodes().isNotEmpty()}
+        rule.onNodeWithContentDescription("搜索会话与消息").performClick();query("Second beacon");waitText("找到 1 条");select(beacon);waitText(beacon)
+        rule.onNodeWithText(beacon,substring=true).assertIsDisplayed()
+        rule.onNodeWithContentDescription("返回").performClick()
+        rule.waitUntil(15_000){rule.onAllNodesWithContentDescription("搜索会话与消息").fetchSemanticsNodes().isNotEmpty()}
+        rule.onNodeWithContentDescription("搜索会话与消息").performClick();query("OtherOnly");waitText("找到 1 条");select("OtherOnly secret");waitText("OtherOnly secret")
+        rule.onNodeWithText("OtherOnly secret",substring=true).assertIsDisplayed()
+        hierarchy("actual-new-session-entry");assertEquals(original,messageBytes());confirmDraft()
+    }
+
+    @Test fun actualHomeNav3RestoreKeepsANonzeroReaderOffset() {
+        val original=messageBytes();val restoration=StateRestorationTester(rule)
+        restoration.setContent{ChatBarTheme{MainNavigation(tutorialCompleted=true)}}
+        rule.waitUntil(15_000){rule.onAllNodesWithContentDescription("搜索会话与消息").fetchSemanticsNodes().isNotEmpty()}
+        rule.onNodeWithContentDescription("搜索会话与消息").performClick()
+        query("Ancient needle");waitText("找到 1 条");select(ancient);waitText(ancient)
+        rule.onNodeWithText(ancient,substring=true).assertIsDisplayed()
+        rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)).onFirst().performScrollToIndex(20)
+        rule.waitForIdle();val list=actualListState()
+        val adjustment=rule.runOnIdle{rule.activity.lifecycleScope.launch{list.scrollToItem(20,17)}}
+        awaitVm{adjustment.isCompleted};rule.waitForIdle()
+        assertEquals("Synthetic actual LazyList must retain a nonzero offset",17,list.firstVisibleItemScrollOffset)
+        val key=rule.runOnIdle{list.layoutInfo.visibleItemsInfo.first().key as String}
+        val offset=rule.runOnIdle{list.firstVisibleItemScrollOffset}
+        assertNotEquals("m0",key)
+        awaitVm{runBlocking{app.chatRepository.getScrollPosition("s")}?.let{it.anchorMessageId==key && it.scrollOffset==offset}==true}
+        hierarchy("actual-nav-offset17-before-restore");note("actual Nav3 before restore key=$key offset=$offset")
+        restoration.emulateSavedInstanceStateRestore();effectDispatcher.scheduler.runCurrent()
+        rule.waitUntil(15_000){rule.onAllNodesWithContentDescription("搜索此会话").fetchSemanticsNodes().isNotEmpty() && rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)).fetchSemanticsNodes().isNotEmpty()}
+        rule.waitForIdle();rule.mainClock.advanceTimeBy(500);effectDispatcher.scheduler.runCurrent();rule.waitForIdle()
+        hierarchy("actual-nav-offset17-after-restore")
         assertEquals("Actual restored Home search route must retain later bookmark",key,actualListState().layoutInfo.visibleItemsInfo.first().key)
         assertEquals(offset,actualListState().firstVisibleItemScrollOffset)
         rule.onNodeWithContentDescription("返回").performClick()
