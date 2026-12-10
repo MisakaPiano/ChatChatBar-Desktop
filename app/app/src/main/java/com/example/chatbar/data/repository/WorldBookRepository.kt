@@ -168,7 +168,7 @@ class WorldBookRepository(private val storage: JsonFileStorage) {
                 remappedItemIds = remap, requireMissing = true, preserveAllUnowned = true, onPublished = projection::published)
             planned
         }
-        refreshCache()
+        refreshAfterCommit()
         return result
     }
 
