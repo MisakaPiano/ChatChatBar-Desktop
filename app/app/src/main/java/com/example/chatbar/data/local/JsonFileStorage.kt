@@ -776,6 +776,7 @@ class JsonFileStorage(private val context: Context) {
             catch (_: NoSuchFileException) { return false }
             checkActive()
             SaveSlotRestoreJournal.captureEntityChange(target)
+            checkActive()
             Files.delete(target.toPath())
             changed.getOrPut(type) { entityWriteRevisions[type] = entityWriteRevision(type) + 1; linkedSetOf() } += id
             onRemoved(id)
