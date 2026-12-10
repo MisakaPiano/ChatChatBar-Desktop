@@ -23,6 +23,10 @@ import java.io.File
 import java.io.InputStream
 import java.io.IOException
 import java.io.OutputStream
+import java.io.Reader
+import java.io.Writer
+import java.nio.charset.CodingErrorAction
+import java.nio.charset.StandardCharsets
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -361,8 +365,10 @@ class JsonFileStorage(private val context: Context) {
         rawFieldFiles: Map<String, File> = emptyMap(),
         onPublishedRaw: ((T, String, String?) -> Unit)? = null,
         validatePrepared: () -> Unit = {},
-        captureUnownedFingerprint: Boolean = false
+        captureUnownedFingerprint: Boolean = false,
+        serializedRewrite: ((OutputStream) -> Unit)? = null
     ) {
+        require(serializedRewrite == null || (representationFrom == null && rawFieldFiles.isEmpty()))
         // Android's backup rules exclude the settings file and its interrupted writes.
         val stagingDir = if (file.name == "app_settings.json" && file.parentFile?.name == ENTITIES_DIR) {
             File(file.parentFile, ".app-settings-staging").also { it.mkdirs() }
@@ -370,7 +376,8 @@ class JsonFileStorage(private val context: Context) {
         val tempFile = File(stagingDir, ".${file.name}.${UUID.randomUUID()}.tmp")
         try {
             tempFile.outputStream().buffered().use { output ->
-                if (representationFrom == null) json.encodeToStream(serializer, serializationPlan, output)
+                if (serializedRewrite != null) serializedRewrite(output)
+                else if (representationFrom == null) json.encodeToStream(serializer, serializationPlan, output)
                 else PreservedEntityJson.rewriteWithRemappedItemIds(representationFile, output, representationFrom,
                     serializationPlan, serializer, json, remappedItemIds, materializeAbsentFields = true,
                     itemOrigins = itemOrigins, checkActive = checkActive)
@@ -384,6 +391,11 @@ class JsonFileStorage(private val context: Context) {
                     }
                     Files.move(replaced.toPath(), tempFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
                 } finally { replaced.delete() }
+            }
+            if (serializedRewrite != null) {
+                check(decodeStoredJson(tempFile, serializer) == entity) {
+                    "Migration changed fields outside the admitted plan; original retained"
+                }
             }
             if (representationFrom != null || rawFieldFiles.isNotEmpty()) {
                 val staged = tempFile.inputStream().buffered().use { json.decodeFromStream(serializer, it) }
@@ -417,6 +429,52 @@ class JsonFileStorage(private val context: Context) {
             onPublished?.invoke(entity)
         } finally {
             tempFile.delete()
+        }
+    }
+
+    /** Startup owns only selected name tokens. Once admitted, finish the atomic
+     * publication even if its caller is cancelled; signal after the projection. */
+    internal suspend fun <T : Any> rewriteEntityIfUnchanged(
+        entityType: String, id: String, expected: T, planned: T, serializer: KSerializer<T>,
+        checkAdmission: () -> Unit, onObserved: ((T) -> Unit)? = null,
+        onRemoved: (() -> Unit)? = null, rewrite: (Reader, Writer) -> Unit
+    ): Boolean = mutateEntities(entityType, changedIds = { setOf(id) }) {
+        withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+            checkAdmission()
+            val directory = entityDir(entityType).canonicalFile
+            val file = entityFile(entityType, id)
+            require(id.isNotBlank() && file.name == "$id.json" && file.canonicalFile.parentFile == directory) {
+                "非法实体存储 ID：$id"
+            }
+            if (Files.notExists(file.toPath())) {
+                val flow = getCacheFlow<T>(entityType)
+                onRemoved?.invoke()
+                flow.value = flow.value - id
+                return@withContext false
+            }
+            val current = decodeStoredJson(file, serializer)
+            if (current != expected) {
+                val flow = getCacheFlow<T>(entityType)
+                onObserved?.invoke(current)
+                flow.value = flow.value + (id to current)
+                return@withContext false
+            }
+            checkAdmission()
+            writeJsonFile(file, planned, serializer, onPublished = onObserved, serializedRewrite = { output ->
+                openSerializedInput(file).use { input ->
+                    val decoder = StandardCharsets.UTF_8.newDecoder()
+                        .onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
+                    java.io.InputStreamReader(input, decoder).buffered().use { reader ->
+                        java.io.OutputStreamWriter(output, Charsets.UTF_8).buffered().also { writer ->
+                            rewrite(reader, writer)
+                            writer.flush()
+                        }
+                    }
+                }
+            })
+            val flow = getCacheFlow<T>(entityType)
+            flow.value = flow.value + (id to planned)
+            true
         }
     }
 
