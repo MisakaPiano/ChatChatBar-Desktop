@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: rank-priority-before4
-            source: c41824004c94c2cc0ea0940bfd6cbbea73ec741d
-            prepare: prepare-rank-priority.py
-            filters: --tests com.example.chatbar.domain.card.WorldBookPackageRankPriorityEntryTest
+          - label: fixed50
+            source: 185ff7343bb2084a3ebad3af027d95dd4d01cd6e
+            prepare: prepare-package-version-fixed50.py
+            filters: --tests com.example.chatbar.domain.card.WorldBookPackageVersionRoundTripTest --tests com.example.chatbar.domain.card.WorldBookPackageIdentitySelectionTest --tests com.example.chatbar.domain.card.WorldBookPackageReservedIdentityEntryTest --tests com.example.chatbar.domain.card.WorldBookPackageGlobalFallbackEntryTest --tests com.example.chatbar.domain.card.WorldBookPackageLegacyAmbiguityEntryTest --tests com.example.chatbar.domain.card.WorldBookPackageRankPriorityEntryTest --tests com.example.chatbar.domain.card.PresetDependencySelectionTest --tests com.example.chatbar.domain.card.PresetDependencyIdentityBoundaryTest --tests com.example.chatbar.domain.card.WorldBookReusePolicyTest --tests com.example.chatbar.domain.card.PresetIdentitySelectionTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
