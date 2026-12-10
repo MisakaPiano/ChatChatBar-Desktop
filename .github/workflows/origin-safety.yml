@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: warning-diagnostic1
+          - label: warning-sequence8
             source: 74f7bdba0e082048c490cb1b0bf6672f47adea54
-            prepare: prepare-warning-diagnostic.py
-            filters: --tests com.example.chatbar.data.repository.PostCommitRefreshWarningHostTest.managementExposesCharacterRefreshWarningSeparatelyAndClearsItAfterRepair
+            prepare: prepare-warning-sequence.py
+            filters: --tests com.example.chatbar.data.repository.CommittedOperationRefreshEntryHostTest --tests com.example.chatbar.data.repository.PostCommitRefreshWarningHostTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
