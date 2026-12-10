@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: postcommit-fixed31
-            source: 20fe81e2ee524caf050664069dbc1281a14f46e4
-            prepare: prepare-fixed31.py
-            filters: --tests com.example.chatbar.data.repository.PublishedEntityCacheTest --tests com.example.chatbar.data.repository.RepositoryCachePublicationBoundaryTest --tests com.example.chatbar.data.repository.RepositoryInitialPublicationSnapshotTest --tests com.example.chatbar.data.repository.RepositoryPublicationCancellationTest --tests com.example.chatbar.data.repository.RepositoryPublicationEntryHostTest --tests com.example.chatbar.data.repository.RepositoryConditionalDeleteCancellationTest --tests com.example.chatbar.data.repository.RepositoryPublicationMutableInputTest --tests com.example.chatbar.data.repository.RepositoryDeletionFailureEntryHostTest --tests com.example.chatbar.data.repository.CommittedOperationRefreshEntryHostTest --tests com.example.chatbar.data.repository.PostCommitRefreshWarningHostTest
+          - label: warning-diagnostic1
+            source: 74f7bdba0e082048c490cb1b0bf6672f47adea54
+            prepare: prepare-warning-diagnostic.py
+            filters: --tests com.example.chatbar.data.repository.PostCommitRefreshWarningHostTest.managementExposesCharacterRefreshWarningSeparatelyAndClearsItAfterRepair
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
