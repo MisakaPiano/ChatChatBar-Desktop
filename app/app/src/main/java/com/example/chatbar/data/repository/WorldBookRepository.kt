@@ -52,12 +52,12 @@ class WorldBookRepository(private val storage: JsonFileStorage) {
     }
 
     internal fun createEditSourceOwner() = storage.createWorldBookEditSourceOwner()
-+
-+    internal suspend fun getForEdit(id: String,
-+        retainedSourceOwner: com.example.chatbar.data.local.RetainedEntitySource.Owner? = null
-+    ) = storage.loadEntityForEdit(
-+        ENTITY_TYPE, id, WorldBook.serializer(), captureUnownedFingerprint = true,
-+        retainedSourceOwner = retainedSourceOwner) { it.id }
+
+    internal suspend fun getForEdit(id: String,
+        retainedSourceOwner: com.example.chatbar.data.local.RetainedEntitySource.Owner? = null
+    ) = storage.loadEntityForEdit(
+        ENTITY_TYPE, id, WorldBook.serializer(), captureUnownedFingerprint = true,
+        retainedSourceOwner = retainedSourceOwner) { it.id }
 
     internal suspend fun saveWithItemOrigins(book: WorldBook, origins: com.example.chatbar.data.local.EntityItemOrigins) =
         saveForEditor(book, origins)

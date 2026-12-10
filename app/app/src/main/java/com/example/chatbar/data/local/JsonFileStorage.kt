@@ -431,7 +431,7 @@ class JsonFileStorage(private val context: Context) {
                     "Migration changed fields outside the admitted plan; original retained"
                 }
             }
-            if (representationFrom != null || rawFieldFiles.isNotEmpty()) {
+            if (representationFrom != null || rawFieldFiles.isNotEmpty() || capturePreparedSource != null) {
                 val staged = tempFile.inputStream().buffered().use { json.decodeFromStream(serializer, it) }
                 if (staged != entity) throw IOException("扩展字段保全后的已建模数据不一致，原记录未修改")
                 if (preserveAllUnowned &&
