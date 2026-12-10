@@ -120,7 +120,9 @@ class WorldBookEditViewModel(
     private var baseBook: WorldBook? = null
     private var baseUnownedHash: String? = null
     private var draftRevision = 0L
-    private var editorStateWritePending = false
+    // Parsed UI snapshot of our actual last-published/restored draft only.
+    // Transport openModalState remains opaque; no generic inner-field walk.
+    private var persistedEntryModalState: WorldBookEntryModalState? = null
     private val entryOrigins = com.example.chatbar.domain.draft.WorldBookEditorOrigins()
     private data class ImportedCharacterRow(val index: Int, val text: List<String>, val witness: String)
     private data class ImportedCharacterSections(
@@ -808,7 +810,7 @@ class WorldBookEditViewModel(
                 hasLocalChanges = false
                 hasUnsavedDraftChanges = false
                 entryModalState = null
-                editorStateWritePending = false
+                persistedEntryModalState = null
                 restoreDraft = null
                 restoreConflict = false
                 draftError = null
@@ -900,9 +902,9 @@ class WorldBookEditViewModel(
                     // Never temporarily clear a newer revision's exit protection.
                     hasLocalChanges = draftRevision != saveRevision
                     hasUnsavedDraftChanges = hasLocalChanges
-                    if (!hasLocalChanges) editorStateWritePending = false
                     draftError = try {
                         draftSnapshots.remove(draftRepository, restoreDraft ?: ignoredDraft)
+                        persistedEntryModalState = null
                         ignoredDraft = null
                         null
                     } catch (error: Exception) {
@@ -1067,13 +1069,8 @@ class WorldBookEditViewModel(
     fun dismissEntryDialog() = closeEntryDialog()
 
     private fun closeEntryDialog() {
-        // Save and Cancel both close the persisted editor state, even when
-        // normalization left the materialized book unchanged.
-        // Closing is also an editor-state change: an already saved modal must
-        // be cleared from the next raw draft without deleting its other data.
-        val clearSavedModal = hasPendingEntryModalChanges() || loadedDraft?.openModalState != null
         entryModalState = null
-        scheduleDraftStateSave(persistEditorState = clearSavedModal)
+        scheduleDraftSave()
     }
 
     fun saveEntryDialog() {
@@ -1085,29 +1082,20 @@ class WorldBookEditViewModel(
         closeEntryDialog()
     }
 
-    fun scheduleDraftSave() = scheduleDraftStateSave(persistEditorState = false)
-
-    private fun scheduleDraftStateSave(persistEditorState: Boolean) {
-        // A later no-op scheduling call cannot erase an explicit Cancel that
-        // still needs to replace the last persisted openModalState.
-        if (persistEditorState) editorStateWritePending = true
+    fun scheduleDraftSave() {
         draftRevision++
         if (!draftReady || restoreDraft != null) return
         if (_isSaving.value) {
-            // A new edit is not yet part of the in-flight save, including modal
-            // input that does not occur in the materialized book comparison.
             hasLocalChanges = true
             hasUnsavedDraftChanges = true
             return
         }
         refreshChangeState()
-        if (!hasLocalChanges && !editorStateWritePending) {
+        if (!hasLocalChanges) {
             hasUnsavedDraftChanges = false
             draftJob?.cancel()
             return
         }
-        // Protect Back until a requested modal cancellation is actually saved.
-        if (editorStateWritePending) hasLocalChanges = true
         hasUnsavedDraftChanges = true
         draftJob?.cancel()
         draftJob = viewModelScope.launch {
@@ -1131,12 +1119,13 @@ class WorldBookEditViewModel(
         val revision = draftRevision
         val payload = currentPayload()
         val captured = entryOrigins.snapshot(payload.entries.size)
+        val modalSnapshot = entryModalState
         val draft = draftRepository.worldBookDraft(
             targetId = if (sourceDeleted) null else activeWorldBookId,
             draftSessionId = draftSessionId,
             payload = payload,
             base = baseBook,
-            openModalState = entryModalState?.let { json.encodeToString(it) },
+            openModalState = modalSnapshot?.let { json.encodeToString(it) },
             baseUnownedHash = baseUnownedHash
         )
         withContext(NonCancellable) {
@@ -1149,19 +1138,24 @@ class WorldBookEditViewModel(
                 val saved = checkNotNull(draftSnapshots.saveWorldBook(draftRepository, update, expected, captured.origins) {
                     request?.ensureActive()
                 }) { "草稿已更新或清除，请重新打开世界书" }
+                persistedEntryModalState = modalSnapshot
                 check(entryOrigins.adoptPublished(saved.source.copy(payloadField = "worldBookPayload"), captured)) {
                     "草稿已保存，但当前编辑来源已重置，请重新打开"
                 }
                 ignoredDraft = null
                 draftSavedAt = saved.value.updatedAt
                 draftError = null
-                val current = request?.isActive != false && draftRevision == revision
-                if (current) {
-                    editorStateWritePending = false
+                val sameRevision = draftRevision == revision
+                if (sameRevision) {
                     hasUnsavedDraftChanges = false
                     refreshChangeState()
+                } else if (viewModelScope.coroutineContext[Job]?.isActive == true) {
+                    // The old write may already have committed after a newer
+                    // edit cancelled its debounce. Recompare to that receipt
+                    // and schedule the latest full UI state, including reverts.
+                    scheduleDraftSave()
                 }
-                current
+                request?.isActive != false && sameRevision
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -1214,6 +1208,13 @@ class WorldBookEditViewModel(
         importedCharacterSections = null
     }
 
+    private fun differsFromPersistedEditorState(): Boolean {
+        val saved = loadedDraft?.worldBookPayload ?: return false
+        val current = currentPayload().copy(id = saved.id,
+            createdAt = saved.createdAt, updatedAt = saved.updatedAt)
+        return current != saved || entryModalState != persistedEntryModalState
+    }
+
     private fun hasPendingEntryModalChanges(): Boolean {
         val state = entryModalState ?: return false
         val entry = state.editingIndex?.let(entries::getOrNull)
@@ -1233,13 +1234,14 @@ class WorldBookEditViewModel(
                 createdAt = base.createdAt,
                 updatedAt = base.updatedAt
             ) != base
-        } || hasPendingEntryModalChanges()
+        } || hasPendingEntryModalChanges() || differsFromPersistedEditorState()
     }
 
     private fun restoreOpenModal(raw: String?) {
         entryModalState = raw?.let {
             runCatching { json.decodeFromString(WorldBookEntryModalState.serializer(), it) }.getOrNull()
         }
+        persistedEntryModalState = entryModalState
     }
 }
 
