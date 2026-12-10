@@ -6,7 +6,8 @@ Display, request images, exports, sync wire formats and Android are unchanged.
 It is not a deliverable package or the former full-consumer four-case suite.
 
 The optional Gradle property `-PccbAvifWorkerBuild=true` builds resources on the
-existing Windows Actions runner. No native build runs by default or on DD1;
+existing `windows-2022` Actions image (MSVC 2022 is checked before compilation).
+No compiler is installed by this workflow. No native build runs by default or on DD1;
 `build_worker.py` refuses outside that runner. Without bundled resources the
 previous `SYNC_IMAGE_CODEC_UNAVAILABLE` refusal remains. No runtime downloads,
 PATH lookup or configurable executable override is used by the validator.
