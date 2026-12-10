@@ -12,8 +12,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: draft-postcommit-before
-            source: aed6eebd08b03dd61861ed498416282cc527c6b6
+          - label: draft-modal-after-cleanup-before
+            source: 9eeb670d886fd7a5750609903e78da24a2ca744b
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -42,7 +42,7 @@ jobs:
         working-directory: app
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.data.repository.WorldBookDraftPostCommitHostTest --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.data.repository.WorldBookDraftPostCommitHostTest.modalOnlyEditsDuringCleanupRemainDirtyAfterTheSaveFinishesAndColdReopen --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
       - name: Preserve actual source and results
         if: always()
         run: |
