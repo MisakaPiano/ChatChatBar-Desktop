@@ -13,18 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: cancel-main-before
-            source: 1848abb7596cc1cfd31010334b8b274da0859d13
-            prepare: prepare-publication-cancel-counter.py
-            filters: --tests com.example.chatbar.data.repository.RepositoryConditionalDeleteCancellationTest
-          - label: ui-main-sdk-fixed
-            source: 1848abb7596cc1cfd31010334b8b274da0859d13
-            prepare: prepare-publication-ui-sdk-fix.py
-            filters: --tests com.example.chatbar.data.repository.RepositoryPublicationEntryHostTest
-          - label: ui-slice-sdk-fixed
-            source: 54c816497af15a035e581f5895119177ea64206c
-            prepare: prepare-publication-ui-sdk-fix.py
-            filters: --tests com.example.chatbar.data.repository.RepositoryPublicationEntryHostTest
+          - label: final-guarded20
+            source: 276d7823430939c8f2a6f51ee9dcd420d15d2d97
+            prepare: prepare-publication-final.py
+            filters: --tests com.example.chatbar.data.repository.RepositoryPublicationCancellationTest --tests com.example.chatbar.data.repository.RepositoryInitialPublicationSnapshotTest --tests com.example.chatbar.data.repository.RepositoryCachePublicationBoundaryTest --tests com.example.chatbar.data.repository.RepositoryPublicationEntryHostTest --tests com.example.chatbar.data.repository.PublishedEntityCacheTest --tests com.example.chatbar.data.repository.RepositoryConditionalDeleteCancellationTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
