@@ -13,14 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: studio-projection-baseline-extra2
+          - label: studio-projection-baseline-long4
             source: 1848abb7596cc1cfd31010334b8b274da0859d13
             prepare: prepare-studio-projection.py
-            filters: --tests com.example.chatbar.domain.backup.BackupStudioProjectionTest.knownDraftDesignModelFallbackStillFollowsTheSelectedGlobalOption --tests com.example.chatbar.domain.backup.BackupStudioProjectionTest.knownUndoDesignModelFallbackStillFollowsTheSelectedGlobalOption
-          - label: studio-projection-fixed-and-normal
-            source: c8108ffe0dda04145153207daa7c45630122aee0
-            prepare: prepare-studio-projection.py
-            filters: --tests com.example.chatbar.domain.backup.BackupStudioProjectionTest --tests com.example.chatbar.domain.backup.BackupExportSelectionTest
+            filters: --tests com.example.chatbar.domain.backup.BackupStudioProjectionTest.longUnknownImportedCardNameDoesNotBecomeABoundedSetting --tests com.example.chatbar.domain.backup.BackupStudioProjectionTest.longUnknownDesignModelNameDoesNotBecomeABoundedSetting --tests com.example.chatbar.domain.backup.BackupStudioProjectionTest.sameLengthUnrelatedUnknownTextHasTheNormalStreamingBehavior --tests com.example.chatbar.domain.backup.BackupStudioProjectionTest.declaredSettingStringsKeepTheirExistingCaptureBound
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
