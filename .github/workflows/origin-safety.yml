@@ -13,10 +13,14 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: after-r08-callers7
+          - label: before-r08-keys4
+            source: 1848abb7596cc1cfd31010334b8b274da0859d13
+            prepare: prepare-r08-host.py
+            filters: --tests com.example.chatbar.domain.backup.R08ReservedOwnerKeyTest
+          - label: counter345-r08-keys4
             source: 345c0f6bb870782907b5b8944c4d8c44ceaf047d
             prepare: prepare-r08-host.py
-            filters: --tests com.example.chatbar.data.repository.VoiceMessageRepositoryTest.*shared*owner* --tests com.example.chatbar.domain.chat.PlayerAvatarCommittedRetentionTest.globalReplacementReclaimsOnlyTheSupersededCommittedImage --tests com.example.chatbar.domain.chat.PlayerAvatarCommittedRetentionTest.sharedGlobalAndSessionReferenceSurvivesUntilLastSessionIsDeleted --tests com.example.chatbar.domain.chat.PlayerAvatarCommittedRetentionTest.unreadableReferenceStoreKeepsTheCandidateInsteadOfGuessingItIsUnused --tests com.example.chatbar.domain.chat.PlayerAvatarCommittedRetentionTest.aUriAliasInAnotherSessionProtectsTheSamePhysicalImage --tests com.example.chatbar.domain.chat.PlayerAvatarCommittedRetentionTest.activeEditorPinIsRespectedByCharacterCleanup --tests com.example.chatbar.domain.chat.PlayerAvatarCommittedRetentionTest.activeEditorPinIsRespectedByReplyCleanup
+            filters: --tests com.example.chatbar.domain.backup.R08ReservedOwnerKeyTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
