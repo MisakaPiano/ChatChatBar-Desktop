@@ -103,4 +103,20 @@ class RepositoryDeletionFailureEntryHostTest {
             Files.setPosixFilePermissions(dir,permissions)
         }
     }
+    @Test fun referencedWorldBookStillReportsTheBlockOnceWithoutDeleting(){
+        runBlocking{
+            app.worldBookRepository.save(WorldBook(id="w",name="Referenced synthetic book",createdAt=1,updatedAt=1))
+            app.characterRepository.save(CharacterCard(id="holder",name="Synthetic reference holder",greeting="Synthetic greeting",worldBookIds=listOf("w"),createdAt=1,updatedAt=1))
+            app.worldBookRepository.getAll();app.characterRepository.getAll()
+        }
+        val original=file("world_books","w").readBytes()
+        val vm=ManageViewModel().also{models.add(it)}
+        var calls=0;var failure:String?=null
+        vm.deleteWorldBook("w"){value->calls++;failure=value}
+        drive{calls>0};Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1,calls);assertFalse(failure.isNullOrBlank())
+        assertArrayEquals(original,file("world_books","w").readBytes())
+        assertEquals("w",runBlocking{app.worldBookRepository.getAll()}.single().id)
+    }
+
 }
