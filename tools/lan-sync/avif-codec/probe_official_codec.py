@@ -7,6 +7,7 @@ import argparse
 import base64
 import hashlib
 import json
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -15,9 +16,55 @@ import time
 import zipfile
 import zlib
 
+# Assertions below are part of this probe's validation contract. Refuse before
+# argument handling, archive reads or native launch if the interpreter removes them.
+if not __debug__ or sys.flags.optimize != 0:
+    raise SystemExit('AVIF_PROBE_OPTIMIZATION_UNSUPPORTED: run Python without -O/-OO or PYTHONOPTIMIZE')
+
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def startup_metadata():
+    return dict(executable=sys.executable, version=sys.version, argv=list(sys.argv),
+                optimize=sys.flags.optimize, debug=__debug__, flags=repr(sys.flags),
+                originalArgv=getattr(sys, 'orig_argv', None),
+                pythonOptimize=os.environ.get('PYTHONOPTIMIZE'))
+
+
+def lock_identity(raw):
+    value = json.loads(raw.decode('utf-8-sig'))
+    return value, dict(lockSha256=sha(raw),
+                       lockLfSha256=sha(raw.replace(b'\r\n', b'\n')),
+                       lockCanonicalJsonSha256=sha(json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode('utf-8')))
+
+
+def capture_process(command, output, name, row, timeout=10):
+    # Own only this single child. This is not a production process-tree sandbox.
+    if timeout <= 0:
+        raise ValueError('timeout must be positive')
+    start = time.monotonic()
+    with subprocess.Popen(list(map(str, command)), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)) as child:
+        row['pid'] = child.pid
+        try:
+            stdout, stderr = child.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            stdout, stderr = child.communicate()
+            row.update(exit=child.returncode, timedOut=True, childExited=child.poll() is not None,
+                       timeoutSeconds=timeout, seconds=round(time.monotonic() - start, 4),
+                       stdout=stdout.decode('utf-8', 'replace'), stderr=stderr.decode('utf-8', 'replace'))
+            (output / (name + '.stdout.log')).write_bytes(stdout)
+            (output / (name + '.stderr.log')).write_bytes(stderr)
+            raise subprocess.TimeoutExpired(list(map(str, command)), timeout, output=stdout, stderr=stderr) from None
+        row.update(exit=child.returncode, timedOut=False, childExited=child.poll() is not None,
+                   seconds=round(time.monotonic() - start, 4),
+                   stdout=stdout.decode('utf-8', 'replace'), stderr=stderr.decode('utf-8', 'replace'))
+        (output / (name + '.stdout.log')).write_bytes(stdout)
+        (output / (name + '.stderr.log')).write_bytes(stderr)
+        return subprocess.CompletedProcess(list(map(str, command)), child.returncode, stdout, stderr)
 
 
 def one_pixel_png(path):
@@ -58,7 +105,7 @@ def main():
     if sys.platform != 'win32':
         raise SystemExit('This pinned probe requires Windows x64; no substitute backend is run.')
     lock_path = Path(__file__).with_name('codec-lock.json')
-    lock = json.loads(lock_path.read_text(encoding='utf-8'))
+    lock, lock_hashes = lock_identity(lock_path.read_bytes())
     archive = args.archive.read_bytes()
     assert sha(archive) == lock['archive']['sha256']
     with zipfile.ZipFile(args.archive) as z:
@@ -74,16 +121,12 @@ def main():
     exe = output / 'avifdec.exe'
     exe.write_bytes(binary)
     rows = []
-    result = dict(scope='Official tiny CLI capability only; not production codec, sync, packaging, color accuracy or complete resource-budget acceptance.', completed=False, productionCandidate=False, lockSha256=sha(lock_path.read_bytes()), archiveSha256=sha(archive), exeSha256=sha(binary), fixtureSha256=sha(source), cases=rows)
+    result = dict(scope='Official tiny CLI capability only; not production codec, sync, packaging, color accuracy or complete resource-budget acceptance.', completed=False, productionCandidate=False, startup=startup_metadata(), **lock_hashes, archiveSha256=sha(archive), exeSha256=sha(binary), fixtureSha256=sha(source), cases=rows)
 
     def run(name, argv, success, png=False):
-        start = time.monotonic()
         row = dict(name=name, args=list(map(str, argv)), expectedSuccess=success)
         rows.append(row)
-        process = subprocess.run([str(exe), *map(str, argv)], capture_output=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW)
-        (output / (name + '.stdout.log')).write_bytes(process.stdout)
-        (output / (name + '.stderr.log')).write_bytes(process.stderr)
-        row.update(exit=process.returncode, seconds=round(time.monotonic() - start, 4), stdout=process.stdout.decode('utf-8', 'replace'), stderr=process.stderr.decode('utf-8', 'replace'))
+        process = capture_process([str(exe), *map(str, argv)], output, name, row)
         assert (process.returncode == 0) == success, row
         assert process.returncode in (0, 1), 'A loader/OS crash is not an expected negative case'
         if name in ('pixel-limit', 'dimension-limit'):
