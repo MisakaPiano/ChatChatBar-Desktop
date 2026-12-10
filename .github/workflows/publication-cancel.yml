@@ -12,8 +12,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: adjacent-old
-            source: 4f9feb24ab3e6a95e16cc1360c21be8e42a9b9a0
+          - label: incomplete-old
+            source: 4149495763eb211319b5dc248e85439971b2fd24
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -42,7 +42,7 @@ jobs:
         working-directory: app
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.data.repository.RepositoryPublicationAdjacentBoundaryTest --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.data.repository.RepositoryIncompleteRefreshTest --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
       - name: Preserve actual source and results
         if: always()
         run: |
