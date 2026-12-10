@@ -43,7 +43,6 @@ class RepositoryRefreshNavigationHostUiTest {
         catch(failure:Throwable){
             runCatching{hierarchy("await-timeout")}
             runCatching{File(proof,"REFRESH_NAV_TIMEOUT_STATE.json").writeText(buildJsonObject{
-                put("sessionIds",app.chatRepository.sessions.value.joinToString{it.id})
                 put("stack",failure.stackTraceToString())
             }.toString())}
             throw failure
