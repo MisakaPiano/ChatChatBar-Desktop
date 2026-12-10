@@ -9,6 +9,8 @@ import com.example.chatbar.data.local.entity.WorldBook
 import kotlinx.coroutines.flow.Flow
 import java.io.IOException
 
+internal class WorldBookUnknownDataConflictException : IOException("原世界书的扩展数据已变化，未覆盖；请保留为新副本")
+
 class WorldBookRepository(private val storage: JsonFileStorage) {
 
     companion object {
@@ -92,7 +94,7 @@ class WorldBookRepository(private val storage: JsonFileStorage) {
             if (current != null && origins.source.entityType == "edit_drafts") {
                 val baseline = baseUnownedHash ?: fingerprint(raw, WorldBook.serializer())
                 if (fingerprint(file(ENTITY_TYPE, planned.id), WorldBook.serializer()) != baseline)
-                    throw IOException("原世界书的扩展数据已变化，未覆盖；请保留为新副本")
+                    throw WorldBookUnknownDataConflictException()
             }
             val rendered = renderEditedRepresentation(raw, before, planned, WorldBook.serializer(), origins)
             var receipt: EntityEditRecord<WorldBook>? = null

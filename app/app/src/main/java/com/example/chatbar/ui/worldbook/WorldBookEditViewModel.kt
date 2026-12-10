@@ -195,6 +195,8 @@ class WorldBookEditViewModel(
         private set
     var restoreConflict by mutableStateOf(false)
         private set
+    var representationConflict by mutableStateOf(false)
+        private set
     var saveConflict by mutableStateOf(false)
     var sourceDeleted by mutableStateOf(false)
         private set
@@ -822,6 +824,7 @@ class WorldBookEditViewModel(
 
     fun save(onSuccess: () -> Unit, forceOverwrite: Boolean = false, saveAsNew: Boolean = false) {
         if (name.isBlank() || !draftReady || _isSaving.value) return
+        representationConflict = false
         _isSaving.value = true
         viewModelScope.launch {
             try {
@@ -891,8 +894,10 @@ class WorldBookEditViewModel(
                     baseUnownedHash = saved.unownedFingerprint
                     activeWorldBookId = saved.value.id
                     sourceDeleted = false
-                    hasLocalChanges = false
-                    hasUnsavedDraftChanges = false
+                    // Back and input remain live while draft cleanup may suspend.
+                    // Never temporarily clear a newer revision's exit protection.
+                    hasLocalChanges = draftRevision != saveRevision
+                    hasUnsavedDraftChanges = hasLocalChanges
                     draftError = try {
                         draftSnapshots.remove(draftRepository, restoreDraft ?: ignoredDraft)
                         ignoredDraft = null
@@ -903,6 +908,11 @@ class WorldBookEditViewModel(
                 }
             } catch (error: CancellationException) {
                 throw error
+            } catch (error: com.example.chatbar.data.repository.WorldBookUnknownDataConflictException) {
+                representationConflict = true
+                saveConflict = true
+                draftError = error.message
+                return@launch
             } catch (error: Exception) {
                 draftError = "保存世界书失败：${error.message}"
                 return@launch
@@ -1068,7 +1078,14 @@ class WorldBookEditViewModel(
 
     fun scheduleDraftSave() {
         draftRevision++
-        if (!draftReady || _isSaving.value || restoreDraft != null) return
+        if (!draftReady || restoreDraft != null) return
+        if (_isSaving.value) {
+            // A new edit is not yet part of the in-flight save, including modal
+            // input that does not occur in the materialized book comparison.
+            hasLocalChanges = true
+            hasUnsavedDraftChanges = true
+            return
+        }
         refreshChangeState()
         if (!hasLocalChanges) {
             hasUnsavedDraftChanges = false
