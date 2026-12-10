@@ -34,6 +34,7 @@ import com.example.chatbar.ui.kit.ChatBarTheme
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.*
 import org.junit.Assert.*
@@ -939,7 +940,28 @@ class ChatSearchRestorationHostUiTest {
         hierarchy("actual-nav-offset17-before-restore");note("actual Nav3 before restore key=$key offset=$offset")
         restoration.emulateSavedInstanceStateRestore();effectDispatcher.scheduler.runCurrent()
         rule.waitUntil(15_000){rule.onAllNodesWithContentDescription("搜索此会话").fetchSemanticsNodes().isNotEmpty() && rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)).fetchSemanticsNodes().isNotEmpty()}
-        rule.waitForIdle();rule.mainClock.advanceTimeBy(500);effectDispatcher.scheduler.runCurrent();rule.waitForIdle()
+        rule.waitForIdle();effectDispatcher.scheduler.runCurrent()
+        // Observe the existing real route VM; never create a replacement ViewModel.
+        val routeVm=rule.runOnIdle {
+            val store=rule.activity.viewModelStore
+            val field=store.javaClass.declaredFields.single{java.util.Map::class.java.isAssignableFrom(it.type)}.apply{isAccessible=true}
+            val instances=field.get(store) as Map<*,*>
+            requireNotNull(instances["s"] as? ChatViewModel){"Actual route ViewModel not found, keys=${instances.keys}"}
+        }
+        assertEquals("s",routeVm.session.value?.id)
+        val pageGate=ChatViewModel::class.java.getDeclaredField("messagePageMutex").apply{isAccessible=true}.get(routeVm) as Mutex
+        val barriers=CoroutineScope(SupervisorJob()+Dispatchers.IO)
+        try {
+            // The route first reads its fallback/bookmark. Drive that real storage boundary,
+            // then the real page mutex, instead of treating a virtual500ms as IO completion.
+            val read=barriers.async{app.chatRepository.getScrollPosition("s")}
+            awaitVm{read.isCompleted};runBlocking{read.await()}
+            effectDispatcher.scheduler.runCurrent();rule.waitForIdle()
+            val page=barriers.async{pageGate.withLock{Unit}}
+            awaitVm{page.isCompleted};runBlocking{page.await()}
+            effectDispatcher.scheduler.runCurrent()
+            awaitVm{!routeVm.messagePageLoading.value};rule.waitForIdle()
+        }finally{barriers.cancel()}
         hierarchy("actual-nav-offset17-after-restore")
         assertEquals("Actual restored Home search route must retain later bookmark",key,actualListState().layoutInfo.visibleItemsInfo.first().key)
         assertEquals(offset,actualListState().firstVisibleItemScrollOffset)

@@ -13,11 +13,11 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: pr26-nav3-offset17-before1
+          - label: pr26-nav3-offset17-barrier-before1
             source: 641ce48f74ced3091ee453c3a5df989a6f9d74dd
             prepare: prepare-restoration-ui.py
             filters: --tests com.example.chatbar.validation.ChatSearchRestorationHostUiTest.actualHomeNav3RestoreKeepsANonzeroReaderOffset
-          - label: pr26-nav3-offset17-fixed1
+          - label: pr26-nav3-offset17-barrier-fixed1
             source: 80128e46f3a024cfbe781ec3d2fa95e78229b754
             prepare: prepare-restoration-ui.py
             filters: --tests com.example.chatbar.validation.ChatSearchRestorationHostUiTest.actualHomeNav3RestoreKeepsANonzeroReaderOffset
