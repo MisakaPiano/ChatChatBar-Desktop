@@ -349,7 +349,8 @@ class JsonFileStorage(private val context: Context) {
         representationFile: File = file, checkActive: () -> Unit = {},
         remappedItemIds: Map<String, List<Pair<String, String>>> = emptyMap(),
         preserveAllUnowned: Boolean = false,
-        itemOrigins: EntityItemOrigins? = null
+        itemOrigins: EntityItemOrigins? = null,
+        onPublished: ((T) -> Unit)? = null
     ) {
         // Android's backup rules exclude the settings file and its interrupted writes.
         val stagingDir = if (file.name == "app_settings.json" && file.parentFile?.name == ENTITIES_DIR) {
@@ -384,6 +385,9 @@ class JsonFileStorage(private val context: Context) {
             } catch (_: AtomicMoveNotSupportedException) {
                 Files.move(tempFile.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
             }
+            // The filesystem is committed. Publish the repository projection
+            // synchronously, before any storage observer can cancel this caller.
+            onPublished?.invoke(entity)
         } finally {
             tempFile.delete()
         }
@@ -401,6 +405,15 @@ class JsonFileStorage(private val context: Context) {
         } as MutableStateFlow<Map<String, T>>
     }
 
+    private fun <T : Any> freezeForPublication(entity: T, serializer: KSerializer<T>): T = try {
+        json.decodeFromJsonElement(serializer, json.encodeToJsonElement(serializer, entity)).also {
+            if (it != entity) throw IOException("无法冻结待发布内容，未修改文件")
+        }
+    } catch (error: Exception) {
+        if (error is CancellationException) throw error
+        throw IOException("无法冻结待发布内容，未修改文件", error)
+    }
+
     /**
      * 保存实体到JSON文件
      */
@@ -410,14 +423,20 @@ class JsonFileStorage(private val context: Context) {
         id: String,
         entity: T,
         serializer: KSerializer<T>
-    ) = mutateEntities(entityType) {
-        withContext(Dispatchers.IO) {
-            val file = entityFile(entityType, id)
-            writeJsonFile(file, entity, serializer)
+    ) = saveEntityWithPublication(entityType, id, entity, serializer)
 
-            // 更新缓存
-            val flow = getCacheFlow<T>(entityType)
-            flow.value = flow.value + (id to entity)
+    internal suspend fun <T : Any> saveEntityWithPublication(
+        entityType: String, id: String, entity: T, serializer: KSerializer<T>,
+        onPublished: ((T) -> Unit)? = null
+    ) {
+        val planned = if (onPublished == null) entity else freezeForPublication(entity, serializer)
+        mutateEntities(entityType) {
+            withContext(Dispatchers.IO) {
+                val file = entityFile(entityType, id)
+                writeJsonFile(file, planned, serializer, onPublished = onPublished)
+                val flow = getCacheFlow<T>(entityType)
+                flow.value = flow.value + (id to planned)
+            }
         }
     }
 
@@ -488,8 +507,10 @@ class JsonFileStorage(private val context: Context) {
             type: String, id: String, planned: T, serializer: KSerializer<T>,
             source: File, current: T,
             remappedItemIds: Map<String, List<Pair<String, String>>> = emptyMap(),
-            requireMissing: Boolean = false, preserveAllUnowned: Boolean = false
+            requireMissing: Boolean = false, preserveAllUnowned: Boolean = false,
+            onPublished: ((T) -> Unit)? = null
         ) {
+            val captured = if (onPublished == null) planned else freezeForPublication(planned, serializer)
             val destination = file(type, id)
             if (requireMissing) {
                 try {
@@ -505,11 +526,11 @@ class JsonFileStorage(private val context: Context) {
                 entityWriteRevisions[type] = entityWriteRevision(type) + 1
                 linkedSetOf()
             } += id
-            writeJsonFile(destination, planned, serializer, representationFrom = current,
+            writeJsonFile(destination, captured, serializer, representationFrom = current,
                 representationFile = source, checkActive = checkActive,
-                remappedItemIds = remappedItemIds, preserveAllUnowned = preserveAllUnowned)
+                remappedItemIds = remappedItemIds, preserveAllUnowned = preserveAllUnowned, onPublished = onPublished)
             val flow = getCacheFlow<T>(type)
-            flow.value = flow.value + (id to planned)
+            flow.value = flow.value + (id to captured)
         }
 
         internal fun finish() {
@@ -527,11 +548,12 @@ class JsonFileStorage(private val context: Context) {
     internal suspend fun <T : Any> saveEntityPreservingRepresentation(
         entityType: String, id: String, entity: T, serializer: KSerializer<T>,
         itemOrigins: EntityItemOrigins? = null,
+        onPublished: ((T) -> Unit)? = null,
         identityOf: (T) -> String
     ) {
       // Freeze caller-owned lists before waiting for the storage lock.
       val origins = itemOrigins?.snapshot()
-      val planned = if (origins == null) entity else try {
+      val planned = if (origins == null && onPublished == null) entity else try {
           json.decodeFromJsonElement(serializer, json.encodeToJsonElement(serializer, entity)).also {
               if (it != entity) throw IOException("编辑计划无法完整冻结，未修改文件")
           }
@@ -562,7 +584,7 @@ class JsonFileStorage(private val context: Context) {
             }
             try {
                 writeJsonFile(file, planned, serializer, representationFrom = current,
-                    itemOrigins = origins,
+                    itemOrigins = origins, onPublished = onPublished,
                     checkActive = { caller.ensureActive() })
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
@@ -1078,6 +1100,11 @@ class JsonFileStorage(private val context: Context) {
         entityType: String,
         id: String,
         requireSuccess: Boolean = false
+    ) = deleteEntityWithPublication<T>(entityType, id, requireSuccess)
+
+    internal suspend fun <T : Any> deleteEntityWithPublication(
+        entityType: String, id: String, requireSuccess: Boolean = true,
+        onRemoved: (() -> Unit)? = null
     ) = mutateEntities(entityType) {
         withContext(Dispatchers.IO) {
             val file = entityFile(entityType, id)
@@ -1087,6 +1114,7 @@ class JsonFileStorage(private val context: Context) {
                 throw IOException("删除本地记录失败", error)
             }
 
+            onRemoved?.invoke()
             // 更新缓存
             val flow = getCacheFlow<T>(entityType)
             flow.value = flow.value - id
@@ -1095,7 +1123,8 @@ class JsonFileStorage(private val context: Context) {
 
     @OptIn(ExperimentalSerializationApi::class)
     internal suspend fun <T : Any> deleteEntityWhen(
-        entityType: String, id: String, serializer: KSerializer<T>, matches: (T) -> Boolean
+        entityType: String, id: String, serializer: KSerializer<T>, matches: (T) -> Boolean,
+        onRemoved: (() -> Unit)? = null
     ): Boolean = mutateEntities(entityType) {
         withContext(Dispatchers.IO) {
             val file = entityFile(entityType, id)
@@ -1106,6 +1135,7 @@ class JsonFileStorage(private val context: Context) {
             }
             if (value != null && !matches(value)) return@withContext false
             if (value != null) deleteFile(file, requireSuccess = true)
+            onRemoved?.invoke()
             val flow = getCacheFlow<T>(entityType)
             flow.value = flow.value - id
             true
