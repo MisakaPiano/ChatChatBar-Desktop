@@ -14,9 +14,9 @@ jobs:
       matrix:
         include:
           - label: old
-            source: 60b78ce0e2f03e6964cfc4b2f749c93f08b8d9c1
+            source: fa25f101746b4559302aabcdf434987c3429c681
             prepare: prepare-origin-witness.py
-            filters: --tests com.example.chatbar.data.repository.WorldBookHotSourceHostTest
+            filters: --tests com.example.chatbar.domain.card.PresetIdentitySelectionTest --tests com.example.chatbar.domain.card.WorldBookReusePolicyTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -55,7 +55,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: hot-source-before-original
+          name: preset-identity-before-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/test-results/testDebugUnitTest/
