@@ -31,7 +31,7 @@ import kotlinx.serialization.json.*
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[28],application=Application::class)
 @LooperMode(LooperMode.Mode.PAUSED)
-class WorldBookImportArrayBoundaryHostTest {
+class WorldBookImportUnifiedHostTest {
     private lateinit var app: ChatBarApp
     private var originalHandler:Thread.UncaughtExceptionHandler?=null
     private val uncaught=java.util.concurrent.CopyOnWriteArrayList<Throwable>()
@@ -87,7 +87,7 @@ class WorldBookImportArrayBoundaryHostTest {
 
     private fun card():File=File(app.filesDir,"entities/character_cards/source-card.json").apply {
         parentFile!!.mkdirs()
-        writeText("""{"id":"source-card","name":"Synthetic source","greeting":"Synthetic","editMode":"STRUCTURED","createdAt":1,"updatedAt":1,"futureRoot":{"raw":2e+05},"characters":[{"id":"left","name":"Left","profile":"Left retained summary","appearance":"Imported appearance"},{"id":"left","name":"Left","profile":"Right retained summary","appearance":"Imported appearance"}]}""")
+        writeText("""{"id":"source-card","name":"Synthetic source","greeting":"Synthetic","editMode":"STRUCTURED","createdAt":1,"updatedAt":1,"futureRoot":{"raw":2e+05},"characters":[{"id":"left","name":"Left","profile":"Retained summary","appearance":"Imported appearance","futurePerson":{"owner":"left"}},{"id":"left","name":"Left","profile":"Retained summary","appearance":"Imported appearance","futurePerson":{"owner":"right"}}]}""")
     }
     private fun imported():Pair<WorldBookEditViewModel,File> {
         seed();val card=card();val vm=editor()
@@ -104,39 +104,34 @@ class WorldBookImportArrayBoundaryHostTest {
     }
 
 
-    @Test fun cardTitleChangeDoesNotInvalidateAnActuallyUnchangedAmbiguousPersonArray() {
-        val (vm,file)=imported()
+    private fun importedUnified():Pair<WorldBookEditViewModel,File> {
+        seed();val file=card()
         val source=runBlocking{app.characterRepository.getForEdit("source-card")}!!
-        assertNotEquals(source.value.characters[0].profile,source.value.characters[1].profile)
-        runBlocking{app.characterRepository.saveWithItemOrigins(source.value.copy(name="Renamed source"),
+        runBlocking{app.characterRepository.saveWithItemOrigins(source.value.copy(mergeCharacterInfo=true,
+            characters=source.value.characters.map{it.copy(unifiedInfo="Unified imported text",imagePrompt="Retained image prompt")}),
             EntityItemOrigins(source.source,mapOf("/characters" to listOf(0,1))))}
-        val before=runBlocking{app.characterRepository.getById("source-card")}!!
-        assertEquals(source.value.characters,before.characters)
-        val result=clear(vm)
-        assertTrue("Only the card title changed; the proven person array must remain clearable: $result",result.isSuccess)
-        val after=runBlocking{app.characterRepository.getById("source-card")}!!
-        assertEquals("Renamed source",after.name)
-        assertEquals("",after.characters[0].appearance)
-        assertEquals("Imported appearance",after.characters[1].appearance)
-        assertEquals(listOf("Left retained summary","Right retained summary"),after.characters.map{it.profile})
-        assertNotNull(json.parseToJsonElement(file.readText()).jsonObject["futureRoot"])
-    }
-    @Test fun ambiguousChangedArrayCanBeImportedAgainFromItsActualFreshSource() {
-        val (vm,file)=imported()
-        val source=runBlocking{app.characterRepository.getForEdit("source-card")}!!
-        runBlocking{app.characterRepository.saveWithItemOrigins(source.value.copy(characters=source.value.characters.mapIndexed{index,p->
-            if(index==0)p.copy(profile="Updated retained summary")else p}),
-            EntityItemOrigins(source.source,mapOf("/characters" to listOf(0,1))))}
-        val before=file.readBytes()
-        assertTrue("Changed ambiguous rows must not be guessed",clear(vm).isFailure)
-        assertArrayEquals(before,file.readBytes())
+        val vm=editor();drive{vm.availableCharacterCards.value.any{it.id=="source-card"&&it.usesUnifiedCharacterInfo}}
         assertNotNull(vm.importCharacterCardCharacters("source-card",setOf("left")))
-        assertTrue("Reimport must use the fresh source rather than a forever-stale list",vm.entries.any{it.content.contains("Updated retained summary")})
-        assertTrue("Reimported actual unchanged source must now clear",clear(vm).isSuccess)
-        val after=runBlocking{app.characterRepository.getById("source-card")}!!
-        assertEquals("",after.characters[0].appearance)
-        assertEquals("Imported appearance",after.characters[1].appearance)
-        assertEquals("Updated retained summary",after.characters[0].profile)
-        assertEquals("Right retained summary",after.characters[1].profile)
+        assertTrue(vm.entries.any{it.content.contains("Unified imported text")})
+        return vm to file
+    }
+    @Test fun unifiedImportClearsOnlyTheSelectedUnifiedTextAndKeepsSegmentedDataAndOwners() {
+        val (vm,file)=importedUnified();assertTrue(clear(vm).isSuccess)
+        val people=json.parseToJsonElement(file.readText()).jsonObject.getValue("characters").jsonArray.map{it.jsonObject}
+        assertEquals(listOf("left","right"),people.map{it.getValue("futurePerson").jsonObject.getValue("owner").jsonPrimitive.content})
+        assertEquals("",people[0]["unifiedInfo"]?.jsonPrimitive?.content.orEmpty())
+        assertEquals("Unified imported text",people[1].getValue("unifiedInfo").jsonPrimitive.content)
+        assertTrue(people.all{it.getValue("profile").jsonPrimitive.content=="Retained summary"})
+        assertTrue(people.all{it.getValue("appearance").jsonPrimitive.content=="Imported appearance"})
+        assertTrue(people.all{it.getValue("imagePrompt").jsonPrimitive.content=="Retained image prompt"})
+    }
+    @Test fun switchingAwayFromTheImportedUnifiedModeCannotClearItsNowDifferentFieldSet() {
+        val (vm,file)=importedUnified()
+        val source=runBlocking{app.characterRepository.getForEdit("source-card")}!!
+        runBlocking{app.characterRepository.saveWithItemOrigins(source.value.copy(mergeCharacterInfo=false),
+            EntityItemOrigins(source.source,mapOf("/characters" to listOf(0,1))))}
+        val before=file.readBytes();assertTrue(clear(vm).isFailure);assertArrayEquals(before,file.readBytes())
+        val people=runBlocking{app.characterRepository.getById("source-card")}!!.characters
+        assertTrue(people.all{it.unifiedInfo=="Unified imported text"&&it.appearance=="Imported appearance"})
     }
 }
