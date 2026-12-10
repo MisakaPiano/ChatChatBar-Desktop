@@ -299,6 +299,43 @@ internal object PreservedEntityJson {
             checkActive()
             json.encodeToStream(JsonElement.serializer(), value, output)
         }
+
+        // A new/default-omitted container has no original unowned spans. Consume
+        // explicit NEW origins through declared structure rather than silently
+        // bypassing the mapping when emitting a previously absent field.
+        private fun absentValue(descriptor: SerialDescriptor, after: JsonElement, path: String) {
+            val origins = itemOrigins[path]
+            if (origins != null) {
+                require(descriptor.kind == StructureKind.LIST && after is JsonArray &&
+                    origins.size == after.size && origins.all { it == null }) {
+                    "未落盘列表只能使用新建条目的来源，原记录已保留"
+                }
+                usedOrigins += path
+            }
+            if (path !in originAncestors) { literal(after); return }
+            when {
+                after is JsonObject && descriptor.kind in listOf(StructureKind.CLASS, StructureKind.OBJECT, StructureKind.MAP) -> {
+                    output.write('{'.code)
+                    after.entries.forEachIndexed { index, (key, value) ->
+                        if (index > 0) output.write(','.code)
+                        literal(JsonPrimitive(key)); output.write(':'.code)
+                        val child = if (descriptor.kind == StructureKind.MAP) descriptor.getElementDescriptor(1)
+                            else descriptor.getElementDescriptor(descriptor.getElementIndex(key))
+                        absentValue(child, value, path + "/" + pointer(key))
+                    }
+                    output.write('}'.code)
+                }
+                after is JsonArray && descriptor.kind == StructureKind.LIST -> {
+                    output.write('['.code)
+                    after.forEachIndexed { index, item ->
+                        if (index > 0) output.write(','.code)
+                        absentValue(descriptor.getElementDescriptor(0), item, "$path/$index")
+                    }
+                    output.write(']'.code)
+                }
+                else -> literal(after)
+            }
+        }
         fun value(node: Node, descriptor: SerialDescriptor, before: JsonElement?, after: JsonElement, path: String = "") {
             if (path !in originAncestors && before == after &&
                 (!materializeAbsentFields || (node.members == null && node.items == null))) {
@@ -321,8 +358,15 @@ internal object PreservedEntityJson {
                         value(member.value, requireNotNull(member.descriptor), oldValue, newValue, path + "/" + pointer(key))
                     }
                 }
-                for ((key, newValue) in after) if (key !in seen && (materializeAbsentFields || before[key] != newValue)) {
-                    comma(); literal(JsonPrimitive(key)); output.write(':'.code); literal(newValue)
+                for ((key, newValue) in after) if (key !in seen && (materializeAbsentFields ||
+                    before[key] != newValue || path + "/" + pointer(key) in originAncestors)) {
+                    comma(); literal(JsonPrimitive(key)); output.write(':'.code)
+                    val childPath = path + "/" + pointer(key)
+                    if (childPath in originAncestors) {
+                        val child = if (descriptor.kind == StructureKind.MAP) descriptor.getElementDescriptor(1)
+                            else descriptor.getElementDescriptor(descriptor.getElementIndex(key))
+                        absentValue(child, newValue, childPath)
+                    } else literal(newValue)
                 }
                 output.write('}'.code); return
             }
@@ -413,7 +457,7 @@ internal object PreservedEntityJson {
                 }
                 output.write(']'.code); return
             }
-            literal(after)
+            if (path in originAncestors) absentValue(descriptor, after, path) else literal(after)
         }
     }
 }

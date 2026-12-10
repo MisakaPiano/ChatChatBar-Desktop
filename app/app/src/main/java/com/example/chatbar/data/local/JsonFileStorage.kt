@@ -531,11 +531,19 @@ class JsonFileStorage(private val context: Context) {
     ) {
       // Freeze caller-owned lists before waiting for the storage lock.
       val origins = itemOrigins?.snapshot()
+      val planned = if (origins == null) entity else try {
+          json.decodeFromJsonElement(serializer, json.encodeToJsonElement(serializer, entity)).also {
+              if (it != entity) throw IOException("编辑计划无法完整冻结，未修改文件")
+          }
+      } catch (error: Exception) {
+          if (error is CancellationException) throw error
+          throw IOException("无法冻结编辑计划及其来源，未修改文件", error)
+      }
       mutateEntities(entityType, changedIds = { setOf(id) }) {
         withContext(Dispatchers.IO) {
             val caller = currentCoroutineContext()
             caller.ensureActive()
-            require(identityOf(entity) == id)
+            require(identityOf(planned) == id)
             val file = entityFile(entityType, id)
             val current = try {
                 decodeStoredJson(file, serializer)
@@ -553,7 +561,7 @@ class JsonFileStorage(private val context: Context) {
                 throw IOException("编辑来源不存在或不属于当前记录，未修改文件")
             }
             try {
-                writeJsonFile(file, entity, serializer, representationFrom = current,
+                writeJsonFile(file, planned, serializer, representationFrom = current,
                     itemOrigins = origins,
                     checkActive = { caller.ensureActive() })
             } catch (error: Exception) {
@@ -562,7 +570,7 @@ class JsonFileStorage(private val context: Context) {
                 throw IOException("无法安全保留原记录扩展字段，未修改文件", error)
             }
             val flow = getCacheFlow<T>(entityType)
-            flow.value = flow.value + (id to entity)
+            flow.value = flow.value + (id to planned)
         }
       }
     }
