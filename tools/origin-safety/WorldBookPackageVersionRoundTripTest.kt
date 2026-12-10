@@ -113,4 +113,74 @@ class WorldBookPackageVersionRoundTripTest {
         checkImported("SINGLE_EDITED", pkg, listOf("local-v1"), before)
         assertEquals("Local edited content 1", books.getById("local-v1", requireReadable = true)!!.entries.single().content)
     }
+
+    private suspend fun assertMaterializedVersions(label: String, pkg: CharacterCardPackage,
+        expected: List<Int>, before: Map<File, ByteArray>) {
+        val imported = transfers.importNew(pkg)
+        val coldStorage = JsonFileStorage(app)
+        val cold = CharacterRepository(coldStorage).getById(imported.id, requireReadable = true)!!
+        val selected = cold.worldBookIds.map { WorldBookRepository(coldStorage).getById(it, requireReadable = true)!! }
+        val versions = selected.map { it.sourcePresetVersion }
+        File("build/origin-safety-evidence/PACKAGE_VERSION_$label.json").apply {
+            parentFile!!.mkdirs(); writeText(buildJsonObject {
+                put("expectedVersions", JsonArray(expected.map(::JsonPrimitive)))
+                put("actualVersions", JsonArray(versions.map { it?.let(::JsonPrimitive) ?: JsonNull }))
+                put("originalBytesRetained", before.all { (file, bytes) -> file.isFile && file.readBytes().contentEquals(bytes) })
+            }.toString())
+        }
+        before.forEach { (file, bytes) -> assertArrayEquals(file.name, bytes, file.readBytes()) }
+        assertEquals(imported.worldBookIds, cold.worldBookIds)
+        assertEquals(expected.size, selected.size)
+        assertEquals(expected.toSet(), versions.toSet())
+        assertEquals(expected.map { "Local edited content $it" }.toSet(), selected.flatMap { it.entries }.map { it.content }.toSet())
+    }
+    @Test fun twoExportedVersionsMaterializeSeparatelyWhenBothAreAbsent(): Unit = runBlocking {
+        val source = seed(listOf("local-v1", "local-v2"))
+        val pkg = transfers.decode(transfers.exportJson(source.id))
+        books.delete("local-v1"); books.delete("local-v2")
+        val before = mapOf(record("character_cards", source.id).let { it to it.readBytes() })
+        assertMaterializedVersions("EMPTY_TARGET", pkg, listOf(1, 2), before)
+    }
+    @Test fun legacyInlineDoesNotBroadenTheExplicitResolvedDependency(): Unit = runBlocking {
+        val source = seed(listOf("local-v2")); val before = snapshots()
+        val exported = transfers.decode(transfers.exportJson(source.id))
+        val pkg = exported.copy(card = exported.card.copy(characterBook = book("inline-v1", 1)))
+        checkImported("INLINE_FALLBACK", pkg, listOf("local-v2"), before)
+    }
+    @Test fun missingRequestedVersionCreatesItWithoutBorrowingAnotherVersion(): Unit = runBlocking {
+        val source = seed(listOf("local-v2")); val before = snapshots()
+        val exported = transfers.decode(transfers.exportJson(source.id))
+        assertMaterializedVersions("MISSING_VERSION", exported.copy(worldBooks = listOf(book("remote-v3", 3))), listOf(3), before)
+        assertEquals(3, books.getAll().size)
+    }
+    @Test fun sameVersionDistinctExplicitBindingsMaterializeWithoutCollapsing(): Unit = runBlocking {
+        val source = seed(listOf("local-v2")); val exported = transfers.decode(transfers.exportJson(source.id))
+        books.delete("local-v1"); books.delete("local-v2")
+        val before = mapOf(record("character_cards", source.id).let { it to it.readBytes() })
+        val first = book("variant-a", 2)
+        val second = book("variant-b", 2).copy(entries = listOf(WorldBookEntry("variant-entry", content = "Different explicit variant", constant = true)))
+        val imported = transfers.importNew(exported.copy(worldBooks = listOf(first, second)))
+        before.forEach { (file, bytes) -> assertArrayEquals(bytes, file.readBytes()) }
+        val cold = CharacterRepository(JsonFileStorage(app)).getById(imported.id, requireReadable = true)!!
+        assertEquals(2, cold.worldBookIds.distinct().size)
+        val contents = cold.worldBookIds.map { books.getById(it, requireReadable = true)!!.entries.single().content }.toSet()
+        assertEquals(setOf("Local edited content 2", "Different explicit variant"), contents)
+    }
+    @Test fun duplicateRetainsAllExplicitBindingsWithoutChangingSourceRecords(): Unit = runBlocking {
+        val source = seed(listOf("local-v1", "local-v2")); val before = snapshots()
+        val copy = transfers.duplicate(source.id)
+        before.forEach { (file, bytes) -> assertArrayEquals(bytes, file.readBytes()) }
+        assertEquals(listOf("local-v1", "local-v2"), copy.worldBookIds)
+        assertEquals(copy.worldBookIds, CharacterRepository(JsonFileStorage(app)).getById(copy.id, requireReadable = true)!!.worldBookIds)
+    }
+    @Test fun overwriteUsesThePackagedVersionAndKeepsOtherOriginalRecords(): Unit = runBlocking {
+        val source = seed(listOf("local-v2")); val before = snapshots()
+        cards.save(source.copy(id = "overwrite-target", name = "Keep target name", worldBookIds = listOf("local-v1")))
+        val pkg = transfers.decode(transfers.exportJson(source.id))
+        val updated = transfers.overwrite("overwrite-target", pkg)
+        before.forEach { (file, bytes) -> assertArrayEquals(bytes, file.readBytes()) }
+        assertEquals("Keep target name", updated.name)
+        assertEquals(listOf("local-v2"), updated.worldBookIds)
+        assertEquals(updated.worldBookIds, CharacterRepository(JsonFileStorage(app)).getById(updated.id, requireReadable = true)!!.worldBookIds)
+    }
 }
