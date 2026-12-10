@@ -100,7 +100,9 @@ class WorldBookRepository(private val storage: JsonFileStorage) {
                 if (current != null) throw IOException("新副本目标已存在，未覆盖")
             } else {
                 require(expectedTarget.entityType == ENTITY_TYPE && expectedTarget.id == planned.id && expectedTarget.payloadField == null)
-                sourceFile(expectedTarget)
+                // A receipt may carry a recovery snapshot. Target CAS must
+                // always inspect the live file, never that older retained copy.
+                sourceFile(expectedTarget.copy(retained = null))
                 if (current == null) throw IOException("原世界书已删除，请另存新副本")
             }
             if (current != null && origins.source.entityType == ENTITY_TYPE) {
