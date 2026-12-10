@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: r02-fixed-six-and-normal
-            source: 5eaeaa6931c733eee016173aba36870c32b591a5
+          - label: r02-adjacent-six-before
+            source: 1848abb7596cc1cfd31010334b8b274da0859d13
             prepare: prepare-declared-identity.py
-            filters: --tests com.example.chatbar.domain.backup.BackupDeclaredIdentityEntryHostTest --tests com.example.chatbar.domain.backup.BackupMergeEngineTest --tests com.example.chatbar.domain.backup.CharacterParticipationBackupIdentityTest
+            filters: --tests com.example.chatbar.domain.backup.BackupDeclaredIdentityEntryHostTest.unknownNestedReferenceStringsAndMapKeysRemainAuthored --tests com.example.chatbar.domain.backup.BackupDeclaredIdentityEntryHostTest.unknownWorldBookCharactersCannotRebindRealCardPeople --tests com.example.chatbar.domain.backup.BackupDeclaredIdentityEntryHostTest.dottedUnknownPlayerPathCannotSuppressTheDeclaredBinding --tests com.example.chatbar.domain.backup.BackupDeclaredIdentityEntryHostTest.nestedUnknownCoverageSourceCannotRewriteTheRealUnit --tests com.example.chatbar.domain.backup.BackupDeclaredIdentityEntryHostTest.nestedUnknownCoverageTextCannotAddARealUnit --tests com.example.chatbar.domain.backup.BackupDeclaredIdentityEntryHostTest.unknownNodesCannotBecomeMemoryProofNodes
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
