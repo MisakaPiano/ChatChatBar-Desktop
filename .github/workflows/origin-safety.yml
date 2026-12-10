@@ -13,10 +13,14 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: mutable-input-only
+          - label: refusal-original
+            source: 1848abb7596cc1cfd31010334b8b274da0859d13
+            prepare: prepare-publication-refused-delete.py
+            filters: --tests com.example.chatbar.data.repository.RepositoryDeletionFailureEntryHostTest
+          - label: refusal-slice
             source: 9e9349a0802d98f674943169312feb3a844c0cd8
-            prepare: prepare-publication-mutable-input.py
-            filters: --tests com.example.chatbar.data.repository.RepositoryPublicationMutableInputTest
+            prepare: prepare-publication-refused-delete.py
+            filters: --tests com.example.chatbar.data.repository.RepositoryDeletionFailureEntryHostTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
