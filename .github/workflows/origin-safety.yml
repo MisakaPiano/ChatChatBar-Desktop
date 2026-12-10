@@ -1,4 +1,4 @@
-name: R07 real editor save entry boundaries
+name: R07 WorldBook source authority and preservation controls
 on:
   push:
     branches: [validation/android-raw-origin-safety-20261210]
@@ -13,10 +13,14 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: r07-after-target3
-            source: 1007dc65929ce329a0848895dd861b6c527da7ce
-            prepare: prepare-r07-entry.py
-            filters: --tests com.example.chatbar.data.repository.R07DraftTargetIdentityHostTest
+          - label: r07-before-adjacent3
+            source: 2d85347664e1fe8e18cdf7447a46e815d2d0e017
+            prepare: prepare-r07-selected.py
+            filters: --tests com.example.chatbar.data.repository.R07DraftAdjacentBoundaryHostTest --tests com.example.chatbar.data.repository.R07CopyPublicationHostTest
+          - label: r07-base28-copy1
+            source: 4351b3d54eea13baf7d02c9866842552929d608d
+            prepare: prepare-r07-selected.py
+            filters: --tests com.example.chatbar.data.repository.R07CopyPublicationHostTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
