@@ -1,4 +1,4 @@
-name: R07 unified origin-plan validation and preservation controls
+name: R07 committed repository projections and origin preservation controls
 on:
   push:
     branches: [validation/android-raw-origin-safety-20261210]
@@ -13,7 +13,7 @@ jobs:
       matrix:
         include:
           - label: fixed
-            source: 4f9feb24ab3e6a95e16cc1360c21be8e42a9b9a0
+            source: 4149495763eb211319b5dc248e85439971b2fd24
             filters: --tests com.example.chatbar.domain.card.RepeatedWorldBookItemOriginTest --tests com.example.chatbar.domain.card.RepeatedCharacterItemOriginTest --tests com.example.chatbar.data.local.PreservedEntityJsonTest --tests com.example.chatbar.data.repository.RepositoryRawSaveIntentTest --tests com.example.chatbar.domain.card.WorldBookDuplicateRawTest --tests com.example.chatbar.domain.card.WorldBookCopyPublicationTest --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
@@ -43,7 +43,7 @@ jobs:
         working-directory: app
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest ${{ matrix.filters }} --tests com.example.chatbar.data.local.EntityItemOriginWitnessTest --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+          ./gradlew :app:testDebugUnitTest ${{ matrix.filters }} --tests com.example.chatbar.data.local.EntityItemOriginWitnessTest --tests com.example.chatbar.data.repository.RepositoryPublicationCancellationTest --tests com.example.chatbar.data.repository.RepositoryMutationCancellationTest --tests com.example.chatbar.data.repository.PublishedEntityCacheTest --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
       - name: Preserve actual source and originals even on failure
         if: always()
         run: |
@@ -53,7 +53,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: origin-plan-fixed-original
+          name: publication-cache-fixed-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/test-results/testDebugUnitTest/

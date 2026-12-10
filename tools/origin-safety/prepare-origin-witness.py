@@ -3,7 +3,7 @@ import subprocess,hashlib,shutil,json,sys
 expected=sys.argv[1]
 assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()==expected
 before={str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in Path('app/app/src/main').rglob('*.kt')}
-tests={'EntityItemOriginWitnessTest.kt': 'data/local', 'RepeatedWorldBookItemOriginTest.kt': 'domain/card', 'RepeatedCharacterItemOriginTest.kt': 'domain/card', 'PreservedEntityJsonTest.kt': 'data/local', 'RepositoryRawSaveIntentTest.kt': 'data/repository', 'WorldBookDuplicateRawTest.kt': 'domain/card', 'WorldBookCopyPublicationTest.kt': 'domain/card', 'WorldBookMigrationPreservationTest.kt': 'domain/card'}
+tests={'RepositoryPublicationCancellationTest.kt': 'data/repository', 'RepositoryMutationCancellationTest.kt': 'data/repository', 'PublishedEntityCacheTest.kt': 'data/repository', 'EntityItemOriginWitnessTest.kt': 'data/local', 'RepeatedWorldBookItemOriginTest.kt': 'domain/card', 'RepeatedCharacterItemOriginTest.kt': 'domain/card', 'PreservedEntityJsonTest.kt': 'data/local', 'RepositoryRawSaveIntentTest.kt': 'data/repository', 'WorldBookDuplicateRawTest.kt': 'domain/card', 'WorldBookCopyPublicationTest.kt': 'domain/card', 'WorldBookMigrationPreservationTest.kt': 'domain/card'}
 identities={}
 for name,package in tests.items():
  src=Path('tools/origin-safety')/name;dst=Path('app/app/src/test/java/com/example/chatbar')/package/name
