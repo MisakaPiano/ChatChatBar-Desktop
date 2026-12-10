@@ -1,0 +1,33 @@
+{
+  "scope": "Investigation input lock only. Not a production dependency or redistribution approval.",
+  "libavifVersion": "1.4.2",
+  "libavifCommit": "c5240fc79fe5c2407e10afd35f5505ef6333ea49",
+  "archive": {
+    "url": "https://github.com/AOMediaCodec/libavif/releases/download/v1.4.2/windows-artifacts.zip",
+    "bytes": 15810507,
+    "sha256": "cb2d9fea43dcbab1d0707e3b37eb7b08070ad2fb60a2c188c39ec12382c0484a"
+  },
+  "executable": {
+    "member": "avifdec.exe",
+    "bytes": 12314624,
+    "sha256": "a03664ddffb9d847eb484af6ceeffce96e03d641da5c577d26662487dee689f2",
+    "machine": "PE_AMD64",
+    "requiredImport": "VCRUNTIME140.dll"
+  },
+  "fixture": {
+    "source": "https://raw.githubusercontent.com/AOMediaCodec/libavif/ab708ca88689210b770005198c88f0c2e4159a6a/tests/data/white_1x1.avif",
+    "bytes": 305,
+    "sha256": "ea4e43d1f07e4c00de16c13afa32376111bb306e51f08212cf4c1b6064df3667",
+    "base64": "AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUEAAADybWV0YQAAAAAAAAAoaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAGxpYmF2aWYAAAAADnBpdG0AAAAAAAEAAAAeaWxvYwAAAABEAAABAAEAAAABAAABGgAAABcAAAAoaWluZgAAAAAAAQAAABppbmZlAgAAAAABAABhdjAxQ29sb3IAAAAAamlwcnAAAABLaXBjbwAAABRpc3BlAAAAAAAAAAEAAAABAAAAEHBpeGkAAAAAAwgICAAAAAxhdjFDgSAAAAAAABNjb2xybmNseAABAA0ABoAAAAAXaXBtYQAAAAAAAAABAAEEAQKDBAAAAB9tZGF0EgAKBzgABhAQ0GkyCh/wP///xAAAr3A=",
+    "licenseNotice": "../fixtures/AVIF_FIXTURE_NOTICE.txt"
+  },
+  "upstreamBlobs": {
+    "windowsBuildRecipe": "3f52f6d218275fb11f0d58ce2a434aea7b2a3448",
+    "decoderCLI": "08cff7b95f12561393d61d2d39a9d675a3c8b9ba",
+    "publicHeader": "c66ac18bc925ceab814168e00f398309a3f86a9c",
+    "fileIO": "08eb032a94e9debcef358e761354f515f88a8298",
+    "libavifLicense": "350eb9d15ce1553438b09b8cd14c803e86da316b",
+    "dav1dLicense": "8d4d6418c1ab4adf0a05bddfc11182216d5238a1",
+    "libjpegLicense": "2ca7680d46e5d3013ff1f3ed38eabee8b221248a"
+  }
+}
