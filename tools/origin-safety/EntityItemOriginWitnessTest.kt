@@ -1,0 +1,162 @@
+package com.example.chatbar.data.local
+
+import android.content.ContextWrapper
+import com.example.chatbar.data.local.entity.WorldBook
+import com.example.chatbar.data.repository.WorldBookRepository
+import com.example.chatbar.data.repository.CharacterRepository
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.*
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class EntityItemOriginWitnessTest {
+    @get:Rule val temp = TemporaryFolder()
+    private inner class Fixture(val identical: Boolean = false) {
+        val root = temp.newFolder()
+        val storage = JsonFileStorage(object : ContextWrapper(null) { override fun getFilesDir() = root })
+        val books = WorldBookRepository(storage)
+        val file = File(root, "entities/world_books/w.json").apply {
+            parentFile!!.mkdirs()
+            val right = if (identical) "A" else "B"
+            writeText("""{"id":"w","name":"W","futureRoot":{"number":2e+05},"entries":[
+                {"id":"e","content":"A","future":{"owner":"left"}},
+                {"id":"e","content":"$right","future":{"owner":"right"}}]}""")
+        }
+        fun owners(file: File = this.file, field: String = "entries"): List<String?> = storage.json
+            .parseToJsonElement(file.readText()).jsonObject.getValue(field).jsonArray.map {
+                it.jsonObject["future"]?.jsonObject?.get("owner")?.jsonPrimitive?.content
+            }
+        suspend fun source() = books.getForEdit("w")!!
+        fun proof(source: EntityEditRecord<WorldBook>, vararg indices: Int?) =
+            EntityItemOrigins(source.source, mapOf("/entries" to indices.toList()))
+        fun noStage() = assertTrue(file.parentFile!!.listFiles().orEmpty().none { it.name.endsWith(".tmp") })
+    }
+
+    @Test fun identicalFinalDtosRetainDifferentActualOwnersFromTheSuppliedSourceOperations(): Unit = runBlocking {
+        for (retainedIndex in listOf(0, 1)) {
+            val f = Fixture(); val source = f.source()
+            val planned = source.value.copy(entries = listOf(source.value.entries[0].copy(content = "B")))
+            f.books.saveWithItemOrigins(planned, f.proof(source, retainedIndex))
+            assertEquals(listOf(if (retainedIndex == 0) "left" else "right"), f.owners())
+            assertEquals(listOf("B"), f.source().value.entries.map { it.content })
+            assertTrue(f.file.readText().contains("\"number\":2e+05"))
+            f.noStage()
+        }
+    }
+
+    @Test fun modeledIdenticalReorderUsesPositionsRatherThanInventingAContentMatch(): Unit = runBlocking {
+        val f = Fixture(identical = true); val source = f.source()
+        f.books.saveWithItemOrigins(source.value, f.proof(source, 1, 0))
+        assertEquals(listOf("right", "left"), f.owners())
+        assertEquals(source.value, f.source().value.copy(updatedAt = source.value.updatedAt))
+    }
+
+    @Test fun unchangedDtoFastPathsDoNotIgnoreExplicitReorderWhenMaterializationIsDisabled(): Unit = runBlocking {
+        val f = Fixture(identical = true); val source = f.source(); val original = f.file.readBytes()
+        val output = temp.newFile()
+        output.outputStream().use {
+            PreservedEntityJson.rewriteWithRemappedItemIds(f.file, it, source.value, source.value,
+                WorldBook.serializer(), f.storage.json, emptyMap(), itemOrigins = f.proof(source, 1, 0))
+        }
+        assertEquals(listOf("right", "left"), f.owners(output))
+        assertArrayEquals(original, f.file.readBytes())
+    }
+
+    @Test fun genuinelyNewRepeatedIdDoesNotInheritTheRetainedOriginalsPayload(): Unit = runBlocking {
+        val f = Fixture(); val source = f.source()
+        val planned = source.value.copy(entries = listOf(source.value.entries[0].copy(content = "new"), source.value.entries[0]))
+        f.books.saveWithItemOrigins(planned, f.proof(source, null, 0))
+        assertEquals(listOf(null, "left"), f.owners())
+        assertFalse(f.file.readText().contains("\"right\""))
+    }
+
+    @Test fun unknownOnlySourceChangeInvalidatesTheProofEvenWhenTheDtoHasNotChanged(): Unit = runBlocking {
+        val f = Fixture(); val source = f.source()
+        f.file.writeText(f.file.readText().replace("\"left\"", "\"changed outside editor\""))
+        val changed = f.file.readBytes(); val current = f.source()
+        assertEquals(source.value, current.value)
+        assertNotEquals(source.source.rawSha256, current.source.rawSha256)
+        val failure = runCatching { f.books.saveWithItemOrigins(source.value.copy(name = "stale"), f.proof(source, 0, 1)) }.exceptionOrNull()
+        assertTrue(failure is IOException)
+        assertArrayEquals(changed, f.file.readBytes()); f.noStage()
+    }
+
+    @Test fun invalidRepeatedOutOfRangeWrongSizeOrUnknownPathOriginsCannotPublish(): Unit = runBlocking {
+        val f = Fixture(); val source = f.source(); val original = f.file.readBytes()
+        val plans = listOf(
+            f.proof(source, 0, 0), f.proof(source, 0, 2), f.proof(source, 0),
+            EntityItemOrigins(source.source, mapOf("/not-a-modeled-list" to listOf(0, 1)))
+        )
+        for (proof in plans) {
+            assertTrue(runCatching { f.books.saveWithItemOrigins(source.value.copy(name = "invalid"), proof) }.exceptionOrNull() is IOException)
+            assertArrayEquals(original, f.file.readBytes()); f.noStage()
+        }
+        assertEquals(source.value, f.source().value)
+    }
+
+    @Test fun sourceRecordTypeAndIdentityCannotBeBorrowedForAnOtherwiseValidIndexList(): Unit = runBlocking {
+        val f = Fixture(); val source = f.source(); val original = f.file.readBytes()
+        for (other in listOf(source.source.copy(id = "another"), source.source.copy(entityType = "character_cards"))) {
+            val proof = EntityItemOrigins(other, mapOf("/entries" to listOf(0, 1)))
+            assertTrue(runCatching { f.books.saveWithItemOrigins(source.value.copy(name = "invalid"), proof) }.exceptionOrNull() is IOException)
+            assertArrayEquals(original, f.file.readBytes()); f.noStage()
+        }
+    }
+
+    @Test fun aDeletedSourceIsNotSilentlyRecreatedFromOnlyTheTypedDto(): Unit = runBlocking {
+        val f = Fixture(); val source = f.source(); assertTrue(f.file.delete())
+        assertTrue(runCatching { f.books.saveWithItemOrigins(source.value, f.proof(source, 0, 1)) }.exceptionOrNull() is IOException)
+        assertFalse(f.file.exists()); f.noStage()
+    }
+
+    @Test fun aRetainedItemCannotBorrowAnotherDeclaredIdentity(): Unit = runBlocking {
+        val f = Fixture(); val source = f.source(); val original = f.file.readBytes()
+        val planned = source.value.copy(entries = listOf(source.value.entries[0].copy(id = "another identity")))
+        assertTrue(runCatching { f.books.saveWithItemOrigins(planned, f.proof(source, 0)) }.exceptionOrNull() is IOException)
+        assertArrayEquals(original, f.file.readBytes()); f.noStage()
+    }
+
+    @Test fun callerMutationWhileWaitingForTheStorageLockCannotChangeTheCapturedOrigins(): Unit = runBlocking {
+        withTimeout(10_000) {
+            val f = Fixture(); val source = f.source()
+            val entered = CompletableDeferred<Unit>(); val release = CompletableDeferred<Unit>()
+            val holder = launch {
+                f.storage.withEntityRepresentations(setOf("world_books")) {
+                    entered.complete(Unit); release.await()
+                }
+            }
+            entered.await()
+            val indices = mutableListOf<Int?>(0)
+            val proof = EntityItemOrigins(source.source, mapOf("/entries" to indices))
+            val saving = launch(start = CoroutineStart.UNDISPATCHED) {
+                f.books.saveWithItemOrigins(source.value.copy(entries = listOf(source.value.entries[0].copy(content = "B"))), proof)
+            }
+            indices[0] = 1
+            release.complete(Unit); saving.join(); holder.join()
+            assertEquals(listOf("left"), f.owners()); f.noStage()
+        }
+    }
+
+    @Test fun characterPersonEditsUseTheSameVersionBoundMechanism(): Unit = runBlocking {
+        val f = Fixture(); val cards = CharacterRepository(f.storage)
+        val file = File(f.root, "entities/character_cards/c.json").apply {
+            parentFile!!.mkdirs()
+            writeText("""{"id":"c","name":"C","greeting":"Synthetic greeting","createdAt":1,"updatedAt":1,"characters":[
+                {"id":"p","name":"A","future":{"owner":"left"}},
+                {"id":"p","name":"B","future":{"owner":"right"}}]}""")
+        }
+        val source = cards.getForEdit("c")!!
+        val planned = source.value.copy(characters = listOf(source.value.characters[0].copy(name = "B")))
+        cards.saveWithItemOrigins(planned, EntityItemOrigins(source.source, mapOf("/characters" to listOf(0))))
+        assertEquals(listOf("left"), f.owners(file, "characters"))
+        assertEquals(listOf("B"), cards.getForEdit("c")!!.value.characters.map { it.name })
+    }
+}

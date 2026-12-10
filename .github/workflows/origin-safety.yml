@@ -1,4 +1,4 @@
-name: R07 repeated-item origin safety and preservation controls
+name: R07 exact-version item origins and preservation controls
 on:
   push:
     branches: [validation/android-raw-origin-safety-20261210]
@@ -13,7 +13,7 @@ jobs:
       matrix:
         include:
           - label: fixed
-            source: 54ad58368beb995c9df17c34b6db7287e484fd2a
+            source: 5a48fe58bc791554632215415939e236980c0d9a
             filters: --tests com.example.chatbar.domain.card.RepeatedWorldBookItemOriginTest --tests com.example.chatbar.domain.card.RepeatedCharacterItemOriginTest --tests com.example.chatbar.data.local.PreservedEntityJsonTest --tests com.example.chatbar.data.repository.RepositoryRawSaveIntentTest --tests com.example.chatbar.domain.card.WorldBookDuplicateRawTest --tests com.example.chatbar.domain.card.WorldBookCopyPublicationTest --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
@@ -27,7 +27,7 @@ jobs:
           git checkout --detach ${{ matrix.source }}
           mkdir -p tools
           cp -R "$RUNNER_TEMP/origin-safety" tools/
-          python3 tools/origin-safety/prepare-origin-safety.py '${{ matrix.source }}'
+          python3 tools/origin-safety/prepare-origin-witness.py '${{ matrix.source }}'
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -43,7 +43,7 @@ jobs:
         working-directory: app
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest ${{ matrix.filters }} --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+          ./gradlew :app:testDebugUnitTest ${{ matrix.filters }} --tests com.example.chatbar.data.local.EntityItemOriginWitnessTest --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
       - name: Preserve actual source and originals even on failure
         if: always()
         run: |
@@ -53,7 +53,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: origin-safety-${{ matrix.label }}-original
+          name: origin-witness-${{ matrix.label }}-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/test-results/testDebugUnitTest/
