@@ -13,8 +13,8 @@ jobs:
       matrix:
         include:
           - label: fixed
-            source: 64b906b609331529d82fb4c29672f339f87931fb
-            filters: --tests com.example.chatbar.domain.card.RepeatedWorldBookItemOriginTest --tests com.example.chatbar.domain.card.RepeatedCharacterItemOriginTest --tests com.example.chatbar.data.local.PreservedEntityJsonTest --tests com.example.chatbar.data.repository.RepositoryRawSaveIntentTest --tests com.example.chatbar.domain.card.WorldBookDuplicateRawTest --tests com.example.chatbar.domain.card.WorldBookCopyPublicationTest --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest
+            source: ca2baf45efbedace584e7a3fffb7e92944f3a061
+            filters: --tests com.example.chatbar.data.repository.WorldBookEditorBoundaryHostTest --tests com.example.chatbar.data.repository.WorldBookPayloadAuthorityTest --tests com.example.chatbar.data.repository.WorldBookPayloadCredentialsTest --tests com.example.chatbar.data.repository.WorldBookEditorOriginHostTest.editingFirstThenDeletingSecondKeepsItsOwnOpaqueDataThroughActualSave --tests com.example.chatbar.data.repository.WorldBookEditorOriginHostTest.normalUniqueEntryEditingStillSavesAndKeepsUnrelatedRootData --tests com.example.chatbar.data.repository.RepositoryPublicationCancellationTest --tests com.example.chatbar.data.repository.RepositoryMutationCancellationTest.cancellationWhileQueuedBeforeWritingLeavesFilesAndWarmCacheIntact
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -43,7 +43,7 @@ jobs:
         working-directory: app
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest ${{ matrix.filters }} --tests com.example.chatbar.data.local.EntityItemOriginWitnessTest --tests com.example.chatbar.data.repository.RepositoryPublicationCancellationTest --tests com.example.chatbar.data.repository.RepositoryMutationCancellationTest --tests com.example.chatbar.data.repository.PublishedEntityCacheTest --tests com.example.chatbar.data.repository.RepositoryPublicationAdjacentBoundaryTest --tests com.example.chatbar.data.repository.RepositoryIncompleteRefreshTest --tests com.example.chatbar.domain.card.WorldBookMigrationCancellationProjectionTest --tests com.example.chatbar.data.repository.RepositoryInitialPublicationSnapshotTest --tests com.example.chatbar.data.repository.WorldBookEditorOriginHostTest.editingFirstThenDeletingSecondKeepsItsOwnOpaqueDataThroughActualSave --tests com.example.chatbar.data.repository.WorldBookEditorOriginHostTest.normalUniqueEntryEditingStillSavesAndKeepsUnrelatedRootData --tests com.example.chatbar.data.repository.WorldBookEditorOriginHostTest.clearingImportedCharacterSectionsKeepsEachOriginalPersonPayload --tests com.example.chatbar.data.repository.WorldBookDraftRepresentationTest --tests com.example.chatbar.domain.draft.WorldBookEditorOriginsTest --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+          ./gradlew :app:testDebugUnitTest ${{ matrix.filters }} --no-daemon --no-configuration-cache --max-workers=1 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
       - name: Preserve actual source and originals even on failure
         if: always()
         run: |
@@ -53,7 +53,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: editor-live-origins-fixed-original
+          name: editor-boundary-fixed-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/test-results/testDebugUnitTest/

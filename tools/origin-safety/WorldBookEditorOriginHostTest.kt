@@ -109,7 +109,7 @@ class WorldBookEditorOriginHostTest {
         seed()
         val card=File(app.filesDir,"entities/character_cards/source-card.json")
         card.parentFile!!.mkdirs()
-        card.writeText("""{"id":"source-card","name":"Synthetic source","greeting":"Synthetic","editMode":"STRUCTURED","createdAt":1,"updatedAt":1,"futureRoot":{"raw":2e+05},"characters":[{"id":"repeat","name":"Left","profile":"Imported text","futurePerson":{"owner":"left"}},{"id":"repeat","name":"Right","profile":"Imported text","futurePerson":{"owner":"right"}}]}""")
+        card.writeText("""{"id":"source-card","name":"Synthetic source","greeting":"Synthetic","editMode":"STRUCTURED","createdAt":1,"updatedAt":1,"futureRoot":{"raw":2e+05},"characters":[{"id":"repeat","name":"Left","profile":"Retained summary","appearance":"Imported appearance","futurePerson":{"owner":"left"}},{"id":"repeat","name":"Right","profile":"Retained summary","appearance":"Imported appearance","futurePerson":{"owner":"right"}}]}""")
         val vm=editor();var result:Result<Unit>?=null
         vm.clearImportedCharacterSections("source-card",setOf("repeat")){result=it}
         drive{result!=null};assertTrue("Actual clear action must succeed: $result",result!!.isSuccess)
@@ -117,6 +117,7 @@ class WorldBookEditorOriginHostTest {
         assertNotNull(saved["futureRoot"])
         val people=saved.getValue("characters").jsonArray.map{it.jsonObject}
         assertEquals(listOf("left","right"),people.map{it.getValue("futurePerson").jsonObject.getValue("owner").jsonPrimitive.content})
-        assertTrue(people.all{it["profile"]?.jsonPrimitive?.content.orEmpty().isBlank()})
+        assertTrue(people.all{it["appearance"]?.jsonPrimitive?.content.orEmpty().isBlank()})
+        assertEquals(listOf("Retained summary","Retained summary"),people.map{it.getValue("profile").jsonPrimitive.content})
     }
 }
