@@ -121,7 +121,8 @@ class WorldBookEditViewModel(
     private data class ImportedCharacterRow(val index: Int, val text: List<String>, val witness: String)
     private data class ImportedCharacterSections(
         val cardId: String, val requestedIds: Set<String>, val unified: Boolean,
-        val rawHash: String, val rows: List<ImportedCharacterRow>
+        val sourceCharacters: List<com.example.chatbar.data.local.entity.CharacterInfo>,
+        val sourceWitnesses: List<String>, val rows: List<ImportedCharacterRow>
     )
     private var availableCharacterSources = emptyMap<String, com.example.chatbar.data.local.EntityEditRecord<CharacterCard>>()
     private var importedCharacterSections: ImportedCharacterSections? = null
@@ -909,7 +910,7 @@ class WorldBookEditViewModel(
             .filter { it.value.id in characterIds && it.value.name.isNotBlank() }
             .distinctBy { NamePolicy.normalize(it.value.name).lowercase() }
         importedCharacterSections = ImportedCharacterSections(sourceCardId, characterIds.toSet(),
-            source.usesUnifiedCharacterInfo, record.source.rawSha256, importedRows.map {
+            source.usesUnifiedCharacterInfo, source.characters.toList(), witnesses.toList(), importedRows.map {
                 ImportedCharacterRow(it.index, clearableCharacterText(it.value, source.usesUnifiedCharacterInfo), witnesses[it.index])
             })
         entryOrigins.appendedToSize(result.entries.size)
@@ -927,21 +928,37 @@ class WorldBookEditViewModel(
         viewModelScope.launch {
             val result = runCatching {
                 val source = characterRepository.getForImport(sourceCardId) ?: error("原角色卡已不存在")
+                // A rejected confirmation must leave a real way to reimport the
+                // current source, rather than reusing this editor's stale list.
+                val available = source.value.editMode == CharacterEditMode.STRUCTURED &&
+                    source.value.characters.any { it.name.isNotBlank() }
+                availableCharacterSources = if (available) availableCharacterSources + (sourceCardId to source)
+                    else availableCharacterSources - sourceCardId
+                _availableCharacterCards.value = _availableCharacterCards.value.mapNotNull {
+                    if (it.id != sourceCardId) it else source.value.takeIf { available }
+                }
                 val imported = checkNotNull(importedCharacterSections) { "没有可核对的导入记录，请重新导入后再清空" }
                 check(imported.cardId == sourceCardId && imported.requestedIds == characterIds &&
-                    imported.rows.isNotEmpty() && imported.unified == source.value.usesUnifiedCharacterInfo) {
+                    imported.rows.isNotEmpty() && source.value.editMode == CharacterEditMode.STRUCTURED &&
+                    imported.unified == source.value.usesUnifiedCharacterInfo) {
                     "导入来源或模式发生变化，未清空；请重新导入并确认"
                 }
                 val witnesses = source.itemWitnesses.getValue("characters")
                 check(witnesses.size == source.value.characters.size)
+                // Prove the declared person array itself unchanged: changes to
+                // the card title or other root data must not invalidate rows.
+                // Include every retained modeled field and every unowned row
+                // payload; equality of clearable text alone is insufficient.
+                val unchangedArray = source.value.characters == imported.sourceCharacters &&
+                    witnesses == imported.sourceWitnesses
                 val indices = imported.rows.map { row ->
                     val matches = source.value.characters.indices.filter { index ->
                         witnesses[index] == row.witness && clearableCharacterText(source.value.characters[index], imported.unified) == row.text
                     }
-                    // Exact unchanged file proves even indistinguishable rows.
-                    // Otherwise require one actual raw-payload witness; a DTO or
-                    // old physical index alone cannot identify a moved person.
-                    if (source.source.rawSha256 == imported.rawHash && row.index in matches) row.index
+                    // An unchanged full array proves even indistinguishable
+                    // rows. If it changed, require a unique raw-row witness;
+                    // retained profile text is not a substitute for lineage.
+                    if (unchangedArray && row.index in matches) row.index
                     else matches.singleOrNull() ?: error("已导入人物的来源或信息发生变化，未清空；请重新导入并确认")
                 }.toSet()
                 check(indices.size == imported.rows.size) { "导入人物来源重复，未清空；请重新导入" }
