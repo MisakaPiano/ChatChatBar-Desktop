@@ -180,6 +180,49 @@ class EntityItemOriginWitnessTest {
         }
     }
 
+    @Test fun anOmittedEmptyArrayCannotInventANonexistentOriginalItem(): Unit = runBlocking {
+        val f = Fixture()
+        f.file.writeText("""{"id":"w","name":"W","futureRoot":{"number":2e+05}}""")
+        val source = f.source(); val original = f.file.readBytes()
+        val planned = source.value.copy(entries = listOf(com.example.chatbar.data.local.entity.WorldBookEntry("new")))
+        assertTrue(runCatching { f.books.saveWithItemOrigins(planned, f.proof(source, 0)) }.exceptionOrNull() is IOException)
+        assertArrayEquals(original, f.file.readBytes()); f.noStage()
+    }
+
+    @Test fun aNewPersonCanBeAddedToAnOmittedDefaultCharacterList(): Unit = runBlocking {
+        val f = Fixture(); val cards = CharacterRepository(f.storage)
+        val file = File(f.root, "entities/character_cards/c.json").apply {
+            parentFile!!.mkdirs()
+            writeText("""{"id":"c","name":"C","greeting":"Synthetic greeting","createdAt":1,"updatedAt":1,"futureRoot":{"number":2e+05}}""")
+        }
+        val source = cards.getForEdit("c")!!
+        val planned = source.value.copy(characters = listOf(com.example.chatbar.data.local.entity.CharacterInfo("p", "P")))
+        cards.saveWithItemOrigins(planned, EntityItemOrigins(source.source, mapOf("/characters" to listOf(null))))
+        assertEquals(listOf("P"), cards.getForEdit("c")!!.value.characters.map { it.name })
+        assertEquals(listOf<String?>(null), f.owners(file, "characters"))
+        assertTrue(file.readText().contains("\"number\":2e+05"))
+    }
+
+    @Test fun aNewNestedRenameListConsumesOnlyNewOriginsAndKeepsExistingPersonPayload(): Unit = runBlocking {
+        val f = Fixture(); val cards = CharacterRepository(f.storage)
+        val file = File(f.root, "entities/character_cards/c.json").apply {
+            parentFile!!.mkdirs()
+            writeText("""{"id":"c","name":"C","greeting":"Synthetic greeting","createdAt":1,"updatedAt":1,"futureRoot":{"number":2e+05},
+              "characters":[{"id":"p","name":"A","future":{"owner":"left"}}]}""")
+        }
+        val source = cards.getForEdit("c")!!
+        val rename = com.example.chatbar.data.local.entity.SpeakerTagRename("p", "A", "B")
+        val task = com.example.chatbar.data.local.entity.SpeakerTagRenameTask("t", "c", 1, listOf(rename), 1)
+        val planned = source.value.copy(characters = listOf(source.value.characters.single().copy(name = "B")), pendingSpeakerRenameTasks = listOf(task))
+        cards.saveWithItemOrigins(planned, EntityItemOrigins(source.source, mapOf(
+            "/characters" to listOf(0), "/pendingSpeakerRenameTasks" to listOf(null),
+            "/pendingSpeakerRenameTasks/0/renames" to listOf(null)
+        )))
+        assertEquals(listOf(task), cards.getForEdit("c")!!.value.pendingSpeakerRenameTasks)
+        assertEquals(listOf("left"), f.owners(file, "characters"))
+        assertTrue(file.readText().contains("\"number\":2e+05"))
+    }
+
     @Test fun characterPersonEditsUseTheSameVersionBoundMechanism(): Unit = runBlocking {
         val f = Fixture(); val cards = CharacterRepository(f.storage)
         val file = File(f.root, "entities/character_cards/c.json").apply {
