@@ -201,4 +201,18 @@ class WorldBookDraftPostCommitHostTest {
         vm.viewModelScope.cancel();val reopened=editor();reopened.restoreDraft?.let { reopened.restoreDraft() }
         assertNull(reopened.entryModalState)
     }
+    @Test fun revertingPendingModalTextToItsOriginalValueUpdatesTheAlreadySavedDraft() {
+        seed();val bytes=bookFile.readBytes();val vm=editor()
+        vm.openEntryDialog(0);vm.updateEntryDialog(vm.entryModalState!!.copy(content="Temporary pending text"))
+        draft(vm)
+        val first=json.parseToJsonElement(draftFile.readText()).jsonObject.getValue("openModalState").jsonPrimitive.content
+        assertEquals("Temporary pending text",json.parseToJsonElement(first).jsonObject.getValue("content").jsonPrimitive.content)
+        vm.updateEntryDialog(vm.entryModalState!!.copy(content="First"))
+        assertEquals("First",vm.entries[0].content);draft(vm)
+        val saved=json.parseToJsonElement(draftFile.readText()).jsonObject.getValue("openModalState").jsonPrimitive.content
+        assertEquals("Reverted UI input must replace the older pending text in the actual draft","First",json.parseToJsonElement(saved).jsonObject.getValue("content").jsonPrimitive.content)
+        assertArrayEquals(bytes,bookFile.readBytes());assertEquals(listOf("left","right"),owners(payload()))
+        vm.viewModelScope.cancel();val reopened=editor();reopened.restoreDraft?.let { reopened.restoreDraft() }
+        assertEquals("First",reopened.entryModalState!!.content)
+    }
 }
