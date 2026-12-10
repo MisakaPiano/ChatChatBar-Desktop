@@ -121,4 +121,25 @@ class WorldBookDraftScreenHostUiTest {
         assertEquals(listOf("left","right"),owners(saved));assertNotNull(saved["futureRoot"])
         note("normal actual top Save -> exactly one navigation, clean flags/no draft, raw root/owners preserved")
     }
+    @Test fun actualEntryDialogTypingIsAutoSavedAndColdRestoreKeepsThePendingText(){
+        val before=book.readBytes();val vm=editor();var backs=0;show(vm){backs++}
+        rule.onAllNodesWithContentDescription("编辑世界书条目：未命名条目").onFirst().performScrollTo().performClick()
+        rule.onNode(hasSetTextAction() and hasText("First") and hasAnyAncestor(isDialog()))
+            .performTextReplacement("Pending modal input")
+        assertEquals("Pending modal input",vm.entryModalState!!.content);tree("typed-modal")
+        assertTrue("Actual dialog typing must count as an unsaved local edit",vm.hasLocalChanges)
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(700))
+        await{draftFile.exists()};rule.waitForIdle()
+        val draft=objectAt(draftFile)
+        val modal=json.parseToJsonElement(draft.getValue("openModalState").jsonPrimitive.content).jsonObject
+        assertEquals("Pending modal input",modal.getValue("content").jsonPrimitive.content)
+        assertArrayEquals(before,book.readBytes());assertEquals(0,backs)
+        val payload=draft.getValue("worldBookPayload").jsonObject
+        assertEquals(listOf("left","right"),owners(payload));assertNotNull(payload["futureRoot"])
+        assertEquals("First",payload.getValue("entries").jsonArray.first().jsonObject.getValue("content").jsonPrimitive.content)
+        vm.viewModelScope.cancel();val reopened=editor();assertNotNull(reopened.restoreDraft)
+        rule.runOnUiThread{reopened.restoreDraft()}
+        assertEquals("Pending modal input",reopened.entryModalState!!.content)
+        note("actual visible Edit entry -> dialog text input -> real 600ms auto-draft callback -> disk; new VM restores pending UI text, formal book untouched")
+    }
 }
