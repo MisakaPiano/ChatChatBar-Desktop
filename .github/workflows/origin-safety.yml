@@ -13,8 +13,8 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: r07-before-boundary7
-            source: 279aca3a1fd760cc4ee33aee14f528e47ee48852
+          - label: r07-after-boundary7
+            source: 3989af35329af1ddfd9badfd4e56052188b26e47
             prepare: prepare-r07-entry.py
             filters: --tests com.example.chatbar.data.repository.R07WorldBookSaveEntryHostTest.deleteFirstRetainsTheEditedSecondRowsUnknownOwner --tests com.example.chatbar.data.repository.R07WorldBookSaveEntryHostTest.secondSaveRebasesOriginsToTheActualPublishedOrder --tests com.example.chatbar.data.repository.R07WorldBookSaveEntryHostTest.appendedDuplicateIdDoesNotInheritAnOldRowsUnknownFields --tests com.example.chatbar.data.repository.R07WorldBookSaveEntryHostTest.deletingAllThenAddingReusedIdKeepsRootButNotDeletedRowPayload --tests com.example.chatbar.data.repository.R07WorldBookSaveEntryHostTest.toggleAndRepeatedSaveKeepBothDistinctUnknownOwners --tests com.example.chatbar.data.repository.R07WorldBookSaveEntryHostTest.changedRawSourceRejectsStaleOriginsWithoutOverwritingTheNewerFile --tests com.example.chatbar.data.repository.R07WorldBookSaveEntryHostTest.explicitDiscardReloadsOriginalRowsAndTheirSourceWitness
     env:
