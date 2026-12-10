@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: fixed29
+          - label: global-fallback-before4
             source: c41824004c94c2cc0ea0940bfd6cbbea73ec741d
-            prepare: prepare-package-version-fixed29.py
-            filters: --tests com.example.chatbar.domain.card.WorldBookPackageVersionRoundTripTest --tests com.example.chatbar.domain.card.WorldBookPackageIdentitySelectionTest --tests com.example.chatbar.domain.card.PresetDependencySelectionTest --tests com.example.chatbar.domain.card.PresetDependencyIdentityBoundaryTest --tests com.example.chatbar.domain.card.WorldBookReusePolicyTest --tests com.example.chatbar.domain.card.WorldBookPackageReservedIdentityEntryTest
+            prepare: prepare-global-fallback.py
+            filters: --tests com.example.chatbar.domain.card.WorldBookPackageGlobalFallbackEntryTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
