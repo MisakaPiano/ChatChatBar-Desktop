@@ -13,7 +13,7 @@ jobs:
       matrix:
         include:
           - label: fixed
-            source: 1cca103dda8707e4d09d1a55b001abaaac880031
+            source: aed6eebd08b03dd61861ed498416282cc527c6b6
             filters: --tests com.example.chatbar.data.repository.WorldBookRawDraftHostTest --tests com.example.chatbar.data.repository.WorldBookDraftLifecycleHostTest --tests com.example.chatbar.data.repository.EditorDraftRepresentationRepositoryTest --tests com.example.chatbar.data.repository.WorldBookEditorOriginHostTest.editingFirstThenDeletingSecondKeepsItsOwnOpaqueDataThroughActualSave --tests com.example.chatbar.data.repository.WorldBookEditorOriginHostTest.normalUniqueEntryEditingStillSavesAndKeepsUnrelatedRootData --tests com.example.chatbar.data.repository.WorldBookEditorBoundaryHostTest --tests com.example.chatbar.data.repository.WorldBookImportedSourceWitnessHostTest --tests com.example.chatbar.data.repository.WorldBookImportArrayBoundaryHostTest --tests com.example.chatbar.data.repository.WorldBookImportUnifiedHostTest --tests com.example.chatbar.data.repository.WorldBookPayloadAuthorityTest --tests com.example.chatbar.data.repository.WorldBookPayloadCredentialsTest --tests com.example.chatbar.data.repository.WorldBookPayloadFreezeTest --tests com.example.chatbar.data.repository.RepositoryPublicationCancellationTest --tests com.example.chatbar.data.repository.RepositoryMutationCancellationTest.cancellationWhileQueuedBeforeWritingLeavesFilesAndWarmCacheIntact --tests com.example.chatbar.domain.card.WorldBookCopyPublicationTest.actualDuplicateKeepsSeparatePayloadsWithDuplicateSourceEntryIds --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.extractedBookAndEntryKeepRawFieldsAndKnownExtensions
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
@@ -53,7 +53,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: draft-raw-fixed-original
+          name: draft-raw-stable-load-id-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/test-results/testDebugUnitTest/
