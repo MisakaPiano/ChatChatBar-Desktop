@@ -131,23 +131,27 @@ class WorldBookEditorBoundaryHostTest {
         val locks=JsonFileStorage::class.java.getDeclaredField("entityMutexes").apply{isAccessible=true}.get(storage) as ConcurrentHashMap<String,Mutex>
         val real=locks.getValue("world_books");val attempts=AtomicInteger();val queued=CompletableDeferred<Unit>()
         var held=false
-        // Transparent observer of the actual mutex: after the save's read unlocks,
-        // acquire the same mutex as a competing storage operation. The next
-        // observed lock call is the real mutation, not a reconstructed writer.
+        var actualWriteFrames:List<String> = emptyList()
+        // Observe the real storage mutation rather than assuming how many
+        // unrelated reads will precede it. Hold its actual mutex before its
+        // lock call; no writer, publication callback or Job is replaced.
         locks["world_books"]=object:Mutex by real {
             override suspend fun lock(owner:Any?) {
-                if(attempts.incrementAndGet()==2)queued.complete(Unit)
+                attempts.incrementAndGet()
+                val frames=Thread.currentThread().stackTrace.map{it.className+"."+it.methodName}
+                if(!queued.isCompleted&&frames.any{it.contains("saveEntityPreservingRepresentation")}) {
+                    check(real.tryLock());held=true;actualWriteFrames=frames
+                    queued.complete(Unit)
+                }
                 real.lock(owner)
-            }
-            override fun unlock(owner:Any?) {
-                real.unlock(owner)
-                if(attempts.get()==1){check(real.tryLock());held=true}
             }
         }
         val before=bookFile.readBytes();var success=false
         try {
             vm.name="Should not publish";vm.save(onSuccess={success=true})
-            drive{queued.isCompleted};assertEquals(2,attempts.get());assertTrue(held)
+            drive{queued.isCompleted};assertTrue(held)
+            assertTrue(actualWriteFrames.any{it.contains("saveEntityPreservingRepresentation")})
+            println("ACTUAL_WRITE_LOCK="+actualWriteFrames.joinToString(" | "))
             assertArrayEquals(before,bookFile.readBytes())
             vm.viewModelScope.cancel();real.unlock();held=false
             drive{!vm.isSaving.value}

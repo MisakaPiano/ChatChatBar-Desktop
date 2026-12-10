@@ -13,8 +13,8 @@ jobs:
       matrix:
         include:
           - label: fixed
-            source: ca2baf45efbedace584e7a3fffb7e92944f3a061
-            filters: --tests com.example.chatbar.data.repository.WorldBookEditorBoundaryHostTest --tests com.example.chatbar.data.repository.WorldBookPayloadAuthorityTest --tests com.example.chatbar.data.repository.WorldBookPayloadCredentialsTest --tests com.example.chatbar.data.repository.WorldBookEditorOriginHostTest.editingFirstThenDeletingSecondKeepsItsOwnOpaqueDataThroughActualSave --tests com.example.chatbar.data.repository.WorldBookEditorOriginHostTest.normalUniqueEntryEditingStillSavesAndKeepsUnrelatedRootData --tests com.example.chatbar.data.repository.RepositoryPublicationCancellationTest --tests com.example.chatbar.data.repository.RepositoryMutationCancellationTest.cancellationWhileQueuedBeforeWritingLeavesFilesAndWarmCacheIntact
+            source: 64b906b609331529d82fb4c29672f339f87931fb
+            filters: --tests com.example.chatbar.data.repository.WorldBookImportedSourceWitnessHostTest --tests com.example.chatbar.data.repository.WorldBookPayloadFreezeTest --tests com.example.chatbar.data.repository.WorldBookEditorBoundaryHostTest --tests com.example.chatbar.data.repository.WorldBookPayloadAuthorityTest --tests com.example.chatbar.data.repository.WorldBookPayloadCredentialsTest --tests com.example.chatbar.data.repository.WorldBookEditorOriginHostTest.editingFirstThenDeletingSecondKeepsItsOwnOpaqueDataThroughActualSave --tests com.example.chatbar.data.repository.WorldBookEditorOriginHostTest.normalUniqueEntryEditingStillSavesAndKeepsUnrelatedRootData --tests com.example.chatbar.data.repository.RepositoryPublicationCancellationTest --tests com.example.chatbar.data.repository.RepositoryMutationCancellationTest.cancellationWhileQueuedBeforeWritingLeavesFilesAndWarmCacheIntact
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -53,7 +53,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: editor-boundary-fixed-original
+          name: import-witness-fixed-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/test-results/testDebugUnitTest/

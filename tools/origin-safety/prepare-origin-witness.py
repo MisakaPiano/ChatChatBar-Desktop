@@ -3,7 +3,7 @@ import subprocess,hashlib,shutil,json,sys
 expected=sys.argv[1]
 assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()==expected
 before={str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in Path('app/app/src/main').rglob('*.kt')}
-tests=['WorldBookEditorBoundaryHostTest', 'WorldBookPayloadAuthorityTest', 'WorldBookPayloadCredentialsTest', 'WorldBookEditorOriginHostTest', 'RepositoryPublicationCancellationTest', 'RepositoryMutationCancellationTest']
+tests=['WorldBookImportedSourceWitnessHostTest', 'WorldBookPayloadFreezeTest', 'WorldBookEditorBoundaryHostTest', 'WorldBookPayloadAuthorityTest', 'WorldBookPayloadCredentialsTest', 'WorldBookEditorOriginHostTest', 'RepositoryPublicationCancellationTest', 'RepositoryMutationCancellationTest']
 for name in tests:
  src=Path('tools/origin-safety')/(name+'.kt');dst=Path('app/app/src/test/java/com/example/chatbar/data/repository')/(name+'.kt')
  assert not dst.exists();shutil.copyfile(src,dst)
