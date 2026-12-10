@@ -126,6 +126,9 @@ class WorldBookDraftScreenHostUiTest {
         rule.onAllNodesWithContentDescription("编辑世界书条目：未命名条目").onFirst().performScrollTo().performClick()
         rule.onNode(hasSetTextAction() and hasText("First") and hasAnyAncestor(isDialog()))
             .performTextReplacement("Pending modal input")
+        // CbInput intentionally forwards its TextFieldState through snapshotFlow.
+        // Wait for the real parent callback, not just the semantics edit action.
+        rule.waitForIdle();await{vm.entryModalState?.content=="Pending modal input"}
         assertEquals("Pending modal input",vm.entryModalState!!.content);tree("typed-modal")
         assertTrue("Actual dialog typing must count as an unsaved local edit",vm.hasLocalChanges)
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(700))

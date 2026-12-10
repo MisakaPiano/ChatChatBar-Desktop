@@ -13,8 +13,8 @@ jobs:
       matrix:
         include:
           - label: fixed
-            source: 69d345159ac8c146d95cfa31d480001e4c446d77
-            filters: --tests com.example.chatbar.data.repository.WorldBookRawDraftHostTest --tests com.example.chatbar.data.repository.WorldBookDraftLifecycleHostTest --tests com.example.chatbar.data.repository.WorldBookDraftPostCommitHostTest --tests com.example.chatbar.data.repository.WorldBookDraftScreenHostUiTest --tests com.example.chatbar.data.repository.WorldBookEditorOriginHostTest.editingFirstThenDeletingSecondKeepsItsOwnOpaqueDataThroughActualSave --tests com.example.chatbar.data.repository.WorldBookEditorOriginHostTest.normalUniqueEntryEditingStillSavesAndKeepsUnrelatedRootData --tests com.example.chatbar.data.repository.WorldBookEditorBoundaryHostTest.cancelledActualEditorSaveWhileWaitingForTheWriteLockDoesNotPublish --tests com.example.chatbar.data.repository.WorldBookEditorBoundaryHostTest.cancellationAtActualPublicationKeepsTheCommittedBookAndItsProjection
+            source: c3ed196ba916971bb9891a6740f54d4e16d3f1ab
+            filters: --tests com.example.chatbar.data.repository.WorldBookDraftPostCommitHostTest --tests com.example.chatbar.data.repository.WorldBookDraftScreenHostUiTest --tests com.example.chatbar.data.repository.WorldBookDraftLifecycleHostTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -53,7 +53,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: draft-raw-retain-pending-editor-state-original
+          name: draft-raw-shared-modal-close-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/test-results/testDebugUnitTest/

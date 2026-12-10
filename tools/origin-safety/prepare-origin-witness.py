@@ -3,7 +3,7 @@ import subprocess,hashlib,shutil,json,sys
 expected=sys.argv[1]
 assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()==expected
 before={str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in Path('app/app/src/main').rglob('*.kt')}
-tests={'WorldBookRawDraftHostTest': 'com.example.chatbar.data.repository', 'WorldBookDraftLifecycleHostTest': 'com.example.chatbar.data.repository', 'WorldBookDraftPostCommitHostTest': 'com.example.chatbar.data.repository', 'WorldBookEditorOriginHostTest': 'com.example.chatbar.data.repository', 'WorldBookEditorBoundaryHostTest': 'com.example.chatbar.data.repository', 'WorldBookDraftScreenHostUiTest': 'com.example.chatbar.data.repository'}
+tests={'WorldBookDraftPostCommitHostTest': 'com.example.chatbar.data.repository', 'WorldBookDraftScreenHostUiTest': 'com.example.chatbar.data.repository', 'WorldBookDraftLifecycleHostTest': 'com.example.chatbar.data.repository'}
 for name,package in tests.items():
  src=Path('tools/origin-safety')/(name+'.kt');dst=Path('app/app/src/test/java')/package.replace('.','/')/(name+'.kt')
  assert not dst.exists(),str(dst)

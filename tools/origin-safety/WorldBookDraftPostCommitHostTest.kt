@@ -187,4 +187,18 @@ class WorldBookDraftPostCommitHostTest {
         reopened.restoreDraft?.let { reopened.restoreDraft() }
         assertNull(reopened.entryModalState)
     }
+    @Test fun savingANormalizedUnchangedEntryAlsoClearsItsPersistedModal() {
+        seed();val bytes=bookFile.readBytes();val vm=editor();val original=vm.entries[0]
+        vm.openEntryDialog(0);vm.updateEntryDialog(vm.entryModalState!!.copy(keys=" , "))
+        draft(vm);assertTrue(draftFile.exists())
+        assertNotNull(json.parseToJsonElement(draftFile.readText()).jsonObject["openModalState"])
+        vm.saveEntryDialog();assertNull(vm.entryModalState)
+        assertEquals("Normalization must leave the modeled entry unchanged",original,vm.entries[0])
+        draft(vm)
+        val saved=json.parseToJsonElement(draftFile.readText()).jsonObject
+        assertTrue("Saving a dialog must clear its persisted UI state even when materialization changes no DTO",saved["openModalState"]==null || saved["openModalState"] is JsonNull)
+        assertArrayEquals(bytes,bookFile.readBytes());assertEquals(listOf("left","right"),owners(payload()))
+        vm.viewModelScope.cancel();val reopened=editor();reopened.restoreDraft?.let { reopened.restoreDraft() }
+        assertNull(reopened.entryModalState)
+    }
 }
