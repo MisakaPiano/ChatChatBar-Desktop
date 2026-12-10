@@ -130,4 +130,61 @@ class WorldBookDraftPostCommitHostTest {
             assertEquals("Formal snapshot",json.parseToJsonElement(bookFile.readText()).jsonObject.getValue("description").jsonPrimitive.content)
         } finally {if(held)real.unlock();mutexes["edit_drafts"]=real}
     }
+    @Test fun modalOnlyEditsDuringCleanupRemainDirtyAfterTheSaveFinishesAndColdReopen() {
+        seed();val vm=editor();vm.description="Existing saved draft";draft(vm)
+        vm.description="Formal snapshot";vm.scheduleDraftSave()
+        val storage=app.worldBookRepository.javaClass.getDeclaredField("storage").apply{isAccessible=true}
+            .get(app.worldBookRepository) as JsonFileStorage
+        @Suppress("UNCHECKED_CAST")
+        val mutexes=JsonFileStorage::class.java.getDeclaredField("entityMutexes").apply{isAccessible=true}
+            .get(storage) as ConcurrentHashMap<String,Mutex>
+        val real=mutexes.getValue("edit_drafts");val cleanup=CompletableDeferred<Unit>()
+        var held=false;var exited=false
+        mutexes["edit_drafts"]=object:Mutex by real {
+            override suspend fun lock(owner:Any?) {
+                val frames=Thread.currentThread().stackTrace.map{it.className+"."+it.methodName}
+                if(!cleanup.isCompleted && frames.any{it.contains("deleteRepresentationIfUnchanged")}) {
+                    check(real.tryLock());held=true;cleanup.complete(Unit)
+                }
+                real.lock(owner)
+            }
+        }
+        try {
+            vm.save(onSuccess={exited=true});drive{cleanup.isCompleted}
+            assertTrue(vm.isSaving.value);assertFalse(exited)
+            assertEquals("Formal snapshot",json.parseToJsonElement(bookFile.readText()).jsonObject.getValue("description").jsonPrimitive.content)
+            vm.openEntryDialog(0);vm.updateEntryDialog(vm.entryModalState!!.copy(content="Pending modal text"))
+            assertEquals("Pending modal text",vm.entryModalState!!.content)
+            assertTrue("The actual Back route must still see local changes while cleanup is suspended",vm.hasLocalChanges)
+            assertTrue("The new edit must not appear saved before cleanup finishes",vm.hasUnsavedDraftChanges)
+            real.unlock();held=false;mutexes["edit_drafts"]=real;drive{!vm.isSaving.value}
+            assertFalse(exited);assertTrue("Pending modal input must survive the final dirty-state recalculation",vm.hasLocalChanges);assertTrue(vm.hasUnsavedDraftChanges)
+            draft(vm)
+            val stored=json.parseToJsonElement(draftFile.readText()).jsonObject.getValue("openModalState").jsonPrimitive.content
+            assertEquals("Pending modal text",json.parseToJsonElement(stored).jsonObject.getValue("content").jsonPrimitive.content)
+            vm.viewModelScope.cancel();val reopened=editor();assertNotNull(reopened.restoreDraft);reopened.restoreDraft()
+            assertEquals("Pending modal text",reopened.entryModalState!!.content)
+            assertEquals(listOf("left","right"),owners(payload()))
+            assertEquals("Formal snapshot",json.parseToJsonElement(bookFile.readText()).jsonObject.getValue("description").jsonPrimitive.content)
+        } finally {if(held)real.unlock();mutexes["edit_drafts"]=real}
+    }
+    @Test fun openingAndDismissingAnUntouchedModalDoesNotCreateAnEditOrDraft() {
+        seed();val bytes=bookFile.readBytes();val vm=editor()
+        vm.openEntryDialog(0);vm.dismissEntryDialog()
+        assertFalse(vm.hasLocalChanges);assertFalse(vm.hasUnsavedDraftChanges)
+        var done=false;vm.saveDraftAndExit{done=true};drive{done}
+        assertFalse(draftFile.exists());assertArrayEquals(bytes,bookFile.readBytes())
+    }
+    @Test fun cancellingOnlyTheEditedModalAfterDraftSaveDoesNotRestoreItsDiscardedInput() {
+        seed();val bytes=bookFile.readBytes();val vm=editor()
+        vm.openEntryDialog(0);vm.updateEntryDialog(vm.entryModalState!!.copy(content="Cancelled modal input"))
+        draft(vm);assertTrue(draftFile.exists())
+        vm.dismissEntryDialog();draft(vm)
+        val saved=json.parseToJsonElement(draftFile.readText()).jsonObject
+        assertTrue(saved["openModalState"]==null || saved["openModalState"] is JsonNull)
+        assertArrayEquals(bytes,bookFile.readBytes());assertEquals(listOf("left","right"),owners(payload()))
+        vm.viewModelScope.cancel();val reopened=editor()
+        reopened.restoreDraft?.let { reopened.restoreDraft() }
+        assertNull(reopened.entryModalState)
+    }
 }

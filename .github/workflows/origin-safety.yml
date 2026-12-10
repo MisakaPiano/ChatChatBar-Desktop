@@ -13,7 +13,7 @@ jobs:
       matrix:
         include:
           - label: fixed
-            source: 9eeb670d886fd7a5750609903e78da24a2ca744b
+            source: b694b77dca5a59224578ffabf2ebbc5398d31eb2
             filters: --tests com.example.chatbar.data.repository.WorldBookRawDraftHostTest --tests com.example.chatbar.data.repository.WorldBookDraftLifecycleHostTest --tests com.example.chatbar.data.repository.WorldBookDraftPostCommitHostTest --tests com.example.chatbar.data.repository.WorldBookDraftScreenHostUiTest --tests com.example.chatbar.data.repository.WorldBookEditorOriginHostTest.editingFirstThenDeletingSecondKeepsItsOwnOpaqueDataThroughActualSave --tests com.example.chatbar.data.repository.WorldBookEditorOriginHostTest.normalUniqueEntryEditingStillSavesAndKeepsUnrelatedRootData --tests com.example.chatbar.data.repository.WorldBookEditorBoundaryHostTest.cancelledActualEditorSaveWhileWaitingForTheWriteLockDoesNotPublish --tests com.example.chatbar.data.repository.WorldBookEditorBoundaryHostTest.cancellationAtActualPublicationKeepsTheCommittedBookAndItsProjection
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
@@ -53,7 +53,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: draft-raw-conflict-dialog-and-cleanup-dirty-original
+          name: draft-raw-complete-editing-state-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/test-results/testDebugUnitTest/
