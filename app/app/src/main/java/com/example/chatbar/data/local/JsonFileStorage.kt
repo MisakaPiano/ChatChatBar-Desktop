@@ -432,8 +432,11 @@ class JsonFileStorage(private val context: Context) {
         val planned = if (onPublished == null) entity else freezeForPublication(entity, serializer)
         mutateEntities(entityType) {
             withContext(Dispatchers.IO) {
+                val caller = currentCoroutineContext()
+                caller.ensureActive()
                 val file = entityFile(entityType, id)
-                writeJsonFile(file, planned, serializer, onPublished = onPublished)
+                writeJsonFile(file, planned, serializer,
+                    checkActive = { caller.ensureActive() }, onPublished = onPublished)
                 val flow = getCacheFlow<T>(entityType)
                 flow.value = flow.value + (id to planned)
             }

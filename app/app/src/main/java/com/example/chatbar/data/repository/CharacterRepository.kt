@@ -27,7 +27,9 @@ class CharacterRepository(private val storage: JsonFileStorage) {
     }
 
     private suspend fun refreshCache() {
-        projection.reload { storage.loadAll(ENTITY_TYPE, CharacterCard.serializer()) }
+        // A warm projection is a complete last-good snapshot. A failed read
+        // cannot be published as confirmed deletion of an existing record.
+        projection.reload { storage.loadAll(ENTITY_TYPE, CharacterCard.serializer(), requireComplete = initialized) }
     }
 
     suspend fun getAll(): List<CharacterCard> {
@@ -62,6 +64,8 @@ class CharacterRepository(private val storage: JsonFileStorage) {
         val updated = card.copy(updatedAt = System.currentTimeMillis())
         save(updated)
     }
+
+    internal fun representationPublished(value: CharacterCard) { projection.published(value) }
 
     internal suspend fun refreshAfterRepresentationWrite() { refreshCache() }
 

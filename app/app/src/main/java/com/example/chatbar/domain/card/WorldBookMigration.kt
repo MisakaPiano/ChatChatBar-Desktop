@@ -8,8 +8,6 @@ import com.example.chatbar.data.repository.WorldBookRepository
 import java.io.File
 import java.io.IOException
 import java.util.UUID
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
 class WorldBookMigration(
@@ -22,45 +20,42 @@ class WorldBookMigration(
         worldBookRepository.initialize()
         var migrated = 0
         val cardIds = characterRepository.getAll().map { it.id }
-        try {
-            for (cardId in cardIds) {
-                val changed = storage.withEntityRepresentations(setOf(CARDS, BOOKS)) {
-                    val card = read(CARDS, cardId, CharacterCard.serializer()) ?: return@withEntityRepresentations false
-                    if (card.id != cardId) throw IOException("角色卡身份与原文件不符，未修改原件")
-                    val ids = card.worldBookIds.toMutableList()
-                    card.boundWorldBookId?.takeIf { it.isNotBlank() }?.let { ids += it }
-                    card.characterBook?.let { embedded ->
-                        val raw = captureField(CARDS, cardId, "characterBook", CharacterCard.serializer())
-                        val inheritsParent = embedded.sourcePresetKey.isNullOrBlank() && card.sourcePresetKey != null
-                        val planned = embedded.copy(
-                            name = embedded.name.ifBlank { "${card.name} 世界书" },
-                            sourcePresetKey = if (inheritsParent) card.sourcePresetKey else embedded.sourcePresetKey,
-                            sourcePresetVersion = if (inheritsParent) card.sourcePresetVersion else embedded.sourcePresetVersion
-                        )
-                        val id = persistEmbedded(this, raw, embedded, planned, cardId,
-                            preserveSource = !embedded.sourcePresetKey.isNullOrBlank())
-                        if (id != embedded.id) ids.replaceAll { if (it == embedded.id) id else it }
-                        ids += id
-                    }
-                    val normalized = ids.filter { it.isNotBlank() }.distinct()
-                    if (normalized == card.worldBookIds && card.characterBook == null && card.boundWorldBookId == null) {
-                        return@withEntityRepresentations false
-                    }
-                    val planned = card.copy(worldBookIds = normalized, characterBook = null,
-                        boundWorldBookId = null, updatedAt = System.currentTimeMillis())
-                    publish(CARDS, cardId, planned, CharacterCard.serializer(), file(CARDS, cardId), card)
-                    true
+        for (cardId in cardIds) {
+            val changed = storage.withEntityRepresentations(setOf(CARDS, BOOKS)) {
+                val card = read(CARDS, cardId, CharacterCard.serializer()) ?: return@withEntityRepresentations false
+                if (card.id != cardId) throw IOException("角色卡身份与原文件不符，未修改原件")
+                val ids = card.worldBookIds.toMutableList()
+                card.boundWorldBookId?.takeIf { it.isNotBlank() }?.let { ids += it }
+                card.characterBook?.let { embedded ->
+                    val raw = captureField(CARDS, cardId, "characterBook", CharacterCard.serializer())
+                    val inheritsParent = embedded.sourcePresetKey.isNullOrBlank() && card.sourcePresetKey != null
+                    val planned = embedded.copy(
+                        name = embedded.name.ifBlank { "${card.name} 世界书" },
+                        sourcePresetKey = if (inheritsParent) card.sourcePresetKey else embedded.sourcePresetKey,
+                        sourcePresetVersion = if (inheritsParent) card.sourcePresetVersion else embedded.sourcePresetVersion
+                    )
+                    val id = persistEmbedded(this, raw, embedded, planned, cardId,
+                        preserveSource = !embedded.sourcePresetKey.isNullOrBlank())
+                    if (id != embedded.id) ids.replaceAll { if (it == embedded.id) id else it }
+                    ids += id
                 }
-                if (changed) migrated++
+                val normalized = ids.filter { it.isNotBlank() }.distinct()
+                if (normalized == card.worldBookIds && card.characterBook == null && card.boundWorldBookId == null) {
+                    return@withEntityRepresentations false
+                }
+                val planned = card.copy(worldBookIds = normalized, characterBook = null,
+                    boundWorldBookId = null, updatedAt = System.currentTimeMillis())
+                publish(CARDS, cardId, planned, CharacterCard.serializer(), file(CARDS, cardId), card,
+                    onPublished = characterRepository::representationPublished)
+                true
             }
-        } finally {
-            // Even a card publication failure can follow a successful book
-            // publication; reflect that recoverable result in repository flows.
-            withContext(NonCancellable) {
-                characterRepository.refreshAfterRepresentationWrite()
-                worldBookRepository.refreshAfterRepresentationWrite()
-            }
+            if (changed) migrated++
         }
+        // Each successful file publication already updated its own projection,
+        // including partial progress followed by failure or cancellation. A failed
+        // read must never trigger a lossy best-effort reload in a finally block.
+        characterRepository.refreshAfterRepresentationWrite()
+        worldBookRepository.refreshAfterRepresentationWrite()
         storage.saveSingleton(STATE_TYPE,
             WorldBookMigrationState(System.currentTimeMillis(), migrated), WorldBookMigrationState.serializer())
     }
@@ -80,7 +75,8 @@ class WorldBookMigration(
             val remap = if (candidate.entries.map { it.id } == original.entries.map { it.id }) emptyMap()
                 else mapOf("/entries" to original.entries.zip(candidate.entries) { old, next -> old.id to next.id })
             publish(BOOKS, candidate.id, candidate, WorldBook.serializer(), raw, original,
-                remappedItemIds = remap, requireMissing = true, preserveAllUnowned = true)
+                remappedItemIds = remap, requireMissing = true, preserveAllUnowned = true,
+                onPublished = worldBookRepository::representationPublished)
         }
         if (book.id.isNotBlank()) {
             when (canReuse(book.id, book)) {
