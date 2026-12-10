@@ -3,11 +3,14 @@ package com.example.chatbar.data.repository
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.res.AssetManager
 import android.os.Looper
 import androidx.lifecycle.viewModelScope
 import com.example.chatbar.ChatBarApp
 import com.example.chatbar.ui.worldbook.WorldBookEditViewModel
 import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.cancel
 import kotlinx.serialization.json.*
 import org.junit.*
@@ -27,6 +30,8 @@ import org.robolectric.annotation.LooperMode
 class R07WorldBookSaveEntryHostTest {
     @get:Rule val method = TestName()
     private lateinit var app: ChatBarApp
+    private lateinit var fixtureAssets: AssetManager
+    private lateinit var fixtureArchive: File
     private val models = mutableListOf<WorldBookEditViewModel>()
     private val uncaught = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
     private var originalHandler: Thread.UncaughtExceptionHandler? = null
@@ -43,8 +48,23 @@ class R07WorldBookSaveEntryHostTest {
         }
         val base = RuntimeEnvironment.getApplication()
         app = ChatBarApp()
+        // Exercise editing after startup, not unrelated preset/bootstrap jobs.
+        // Only this fixture-owned application scope is cancelled; VM scope is real.
+        app.applicationScope.cancel()
+        fixtureArchive = File.createTempFile("r07-synthetic-assets-", ".zip", base.cacheDir)
+        ZipOutputStream(fixtureArchive.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("assets/presets/manifest.json"))
+            zip.write(json.encodeToString(com.example.chatbar.data.local.entity.PresetManifest.serializer(),
+                com.example.chatbar.data.local.entity.PresetManifest()).toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+        }
+        fixtureAssets = AssetManager::class.java.getDeclaredConstructor().newInstance()
+        val cookie = AssetManager::class.java.getDeclaredMethod("addAssetPath", String::class.java)
+            .apply { isAccessible = true }.invoke(fixtureAssets, fixtureArchive.absolutePath) as Int
+        check(cookie > 0)
+        val context = object : ContextWrapper(base) { override fun getAssets() = fixtureAssets }
         ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java)
-            .apply { isAccessible = true }.invoke(app, base)
+            .apply { isAccessible = true }.invoke(app, context)
         ChatBarApp::class.java.getDeclaredField("instance").apply { isAccessible = true }.set(null, app)
         // Seed before dependency constructors can take their initial repository snapshot.
         val input = if (method.methodName == "uniqueEntrySaveKeepsBothOwnersAndRootData")
@@ -63,6 +83,8 @@ class R07WorldBookSaveEntryHostTest {
             if (uncaught.isNotEmpty()) throw AssertionError("Unexpected background failure", uncaught.first())
         } finally {
             Thread.setDefaultUncaughtExceptionHandler(originalHandler)
+            if (::fixtureAssets.isInitialized) fixtureAssets.close()
+            if (::fixtureArchive.isInitialized) check(fixtureArchive.delete() || !fixtureArchive.exists())
         }
     }
 
