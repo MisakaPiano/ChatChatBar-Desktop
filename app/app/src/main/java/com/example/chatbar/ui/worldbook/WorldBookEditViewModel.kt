@@ -1064,8 +1064,12 @@ class WorldBookEditViewModel(
         scheduleDraftSave()
     }
 
-    fun dismissEntryDialog() {
-        // Cancel is also an editor-state change: an already saved modal must
+    fun dismissEntryDialog() = closeEntryDialog()
+
+    private fun closeEntryDialog() {
+        // Save and Cancel both close the persisted editor state, even when
+        // normalization left the materialized book unchanged.
+        // Closing is also an editor-state change: an already saved modal must
         // be cleared from the next raw draft without deleting its other data.
         val clearSavedModal = hasPendingEntryModalChanges() || loadedDraft?.openModalState != null
         entryModalState = null
@@ -1078,8 +1082,7 @@ class WorldBookEditViewModel(
         val existing = state.editingIndex?.let(entries::getOrNull)
         val entry = state.materialize(existing)
         state.editingIndex?.let { updateEntry(it, entry) } ?: addEntry(entry)
-        entryModalState = null
-        scheduleDraftSave()
+        closeEntryDialog()
     }
 
     fun scheduleDraftSave() = scheduleDraftStateSave(persistEditorState = false)
