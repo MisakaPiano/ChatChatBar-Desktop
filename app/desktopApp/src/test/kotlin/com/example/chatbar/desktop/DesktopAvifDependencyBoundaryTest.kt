@@ -120,7 +120,7 @@ class DesktopAvifDependencyBoundaryTest {
                 node.initializeNewEnrollment()
             }
         }
-        val a=End(0);val b=End(1);val bn=b.node
+        val a=End(0);val b=End(1);val bn get()=b.node
         suspend fun prepare() {
             a.enroll();b.enroll()
             Files.write(Files.createDirectories(a.data.resolve("images")).resolve("photo.avif"),bytes)
