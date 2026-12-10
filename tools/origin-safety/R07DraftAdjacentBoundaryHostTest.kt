@@ -146,6 +146,7 @@ class R07DraftAdjacentBoundaryHostTest {
             val repo = app.editorDraftRepository
             val card = com.example.chatbar.data.local.entity.CharacterCard(
                 id = "synthetic-character", name = "Normal character draft", greeting = "Synthetic greeting",
+                createdAt = 1, updatedAt = 1,
                 creatorNotes = "Retain notes", tags = listOf("synthetic-tag"),
                 characters = listOf(com.example.chatbar.data.local.entity.CharacterInfo(
                     id = "synthetic-person", name = "Alex", profile = "Retain profile")))
