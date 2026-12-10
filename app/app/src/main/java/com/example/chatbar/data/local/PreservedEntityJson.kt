@@ -53,6 +53,23 @@ internal object PreservedEntityJson {
     fun unownedFingerprint(source: File, descriptor: SerialDescriptor, json: Json,
                            checkActive: () -> Unit = {}): String {
         val root = Parser(source, json, checkActive).use { it.root(descriptor) }
+        return unownedNodeFingerprint(root, source, json, checkActive)
+    }
+
+    /** Same unowned-byte contract, relative to each declared array item.
+     * Parse once; no DTO/body matching and no buffering of opaque values. */
+    fun unownedArrayItemFingerprints(source: File, field: String, descriptor: SerialDescriptor,
+                                    json: Json, checkActive: () -> Unit = {}): List<String> {
+        val index = descriptor.getElementIndex(field)
+        require(index >= 0 && descriptor.getElementDescriptor(index).kind == StructureKind.LIST)
+        val root = Parser(source, json, checkActive).use { it.root(descriptor) }
+        val fields = requireNotNull(root.members).filter { it.logical == field }
+        require(fields.size <= 1) { "来源数组字段不唯一" }
+        val member = fields.singleOrNull() ?: return emptyList()
+        return requireNotNull(member.value.items).map { unownedNodeFingerprint(it, source, json, checkActive) }
+    }
+
+    private fun unownedNodeFingerprint(root: Node, source: File, json: Json, checkActive: () -> Unit): String {
         val digest = MessageDigest.getInstance("SHA-256")
         val sink = object : OutputStream() {
             override fun write(value: Int) { digest.update(value.toByte()) }

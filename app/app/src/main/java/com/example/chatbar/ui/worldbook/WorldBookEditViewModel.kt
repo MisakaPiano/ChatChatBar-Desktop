@@ -118,10 +118,12 @@ class WorldBookEditViewModel(
     private val draftSessionId = routeDraftId.ifBlank { UUID.randomUUID().toString() }
     private var baseBook: WorldBook? = null
     private val entryOrigins = com.example.chatbar.domain.draft.WorldBookEditorOrigins()
+    private data class ImportedCharacterRow(val index: Int, val text: List<String>, val witness: String)
     private data class ImportedCharacterSections(
         val cardId: String, val requestedIds: Set<String>, val unified: Boolean,
-        val rows: Map<Int, List<String>>
+        val rawHash: String, val rows: List<ImportedCharacterRow>
     )
+    private var availableCharacterSources = emptyMap<String, com.example.chatbar.data.local.EntityEditRecord<CharacterCard>>()
     private var importedCharacterSections: ImportedCharacterSections? = null
 
     private fun clearableCharacterText(
@@ -202,11 +204,21 @@ class WorldBookEditViewModel(
         observeAiModels()
     }
 
+    private suspend fun reloadCharacterSources() {
+        val records = characterRepository.getAll().filter { card ->
+            card.editMode == CharacterEditMode.STRUCTURED && card.characters.any { it.name.isNotBlank() }
+        }.mapNotNull { characterRepository.getForImport(it.id) }.filter { record ->
+            record.value.editMode == CharacterEditMode.STRUCTURED && record.value.characters.any { it.name.isNotBlank() }
+        }
+        availableCharacterSources = records.associateBy { it.value.id }
+        _availableCharacterCards.value = records.map { it.value }
+    }
+
     private fun loadCharacterCards() {
         viewModelScope.launch {
-            _availableCharacterCards.value = characterRepository.getAll().filter { card ->
-                card.editMode == CharacterEditMode.STRUCTURED && card.characters.any { it.name.isNotBlank() }
-            }
+            try { reloadCharacterSources() }
+            catch (error: CancellationException) { throw error }
+            catch (error: Exception) { draftError = "读取人物导入来源失败，原件未修改：${error.message}" }
         }
     }
 
@@ -882,7 +894,10 @@ class WorldBookEditViewModel(
         sourceCardId: String,
         characterIds: Set<String>
     ): WorldBookCharacterImportResult? {
-        val source = _availableCharacterCards.value.firstOrNull { it.id == sourceCardId } ?: return null
+        val record = availableCharacterSources[sourceCardId] ?: return null
+        val source = record.value
+        val witnesses = record.itemWitnesses.getValue("characters")
+        check(witnesses.size == source.characters.size)
         val selected = source.characters.filter { it.id in characterIds }
         if (selected.isEmpty()) return null
         val result = CharacterSectionImportPolicy.importIntoWorldBook(
@@ -894,8 +909,8 @@ class WorldBookEditViewModel(
             .filter { it.value.id in characterIds && it.value.name.isNotBlank() }
             .distinctBy { NamePolicy.normalize(it.value.name).lowercase() }
         importedCharacterSections = ImportedCharacterSections(sourceCardId, characterIds.toSet(),
-            source.usesUnifiedCharacterInfo, importedRows.associate {
-                it.index to clearableCharacterText(it.value, source.usesUnifiedCharacterInfo)
+            source.usesUnifiedCharacterInfo, record.source.rawSha256, importedRows.map {
+                ImportedCharacterRow(it.index, clearableCharacterText(it.value, source.usesUnifiedCharacterInfo), witnesses[it.index])
             })
         entryOrigins.appendedToSize(result.entries.size)
         entries.clear()
@@ -911,15 +926,27 @@ class WorldBookEditViewModel(
     ) {
         viewModelScope.launch {
             val result = runCatching {
-                val source = characterRepository.getForEdit(sourceCardId) ?: error("原角色卡已不存在")
+                val source = characterRepository.getForImport(sourceCardId) ?: error("原角色卡已不存在")
                 val imported = checkNotNull(importedCharacterSections) { "没有可核对的导入记录，请重新导入后再清空" }
                 check(imported.cardId == sourceCardId && imported.requestedIds == characterIds &&
-                    imported.rows.isNotEmpty() && imported.unified == source.value.usesUnifiedCharacterInfo &&
-                    imported.rows.all { (index, text) ->
-                        source.value.characters.getOrNull(index)?.let { clearableCharacterText(it, imported.unified) } == text
-                    }) { "已导入的人物信息发生变化，未清空；请重新导入并确认" }
+                    imported.rows.isNotEmpty() && imported.unified == source.value.usesUnifiedCharacterInfo) {
+                    "导入来源或模式发生变化，未清空；请重新导入并确认"
+                }
+                val witnesses = source.itemWitnesses.getValue("characters")
+                check(witnesses.size == source.value.characters.size)
+                val indices = imported.rows.map { row ->
+                    val matches = source.value.characters.indices.filter { index ->
+                        witnesses[index] == row.witness && clearableCharacterText(source.value.characters[index], imported.unified) == row.text
+                    }
+                    // Exact unchanged file proves even indistinguishable rows.
+                    // Otherwise require one actual raw-payload witness; a DTO or
+                    // old physical index alone cannot identify a moved person.
+                    if (source.source.rawSha256 == imported.rawHash && row.index in matches) row.index
+                    else matches.singleOrNull() ?: error("已导入人物的来源或信息发生变化，未清空；请重新导入并确认")
+                }.toSet()
+                check(indices.size == imported.rows.size) { "导入人物来源重复，未清空；请重新导入" }
                 val cleared = source.value.copy(characters = source.value.characters.mapIndexed { index, person ->
-                    if (index !in imported.rows) person
+                    if (index !in indices) person
                     else CharacterSectionImportPolicy.clearWorldBookImportedSections(
                         source.value.copy(characters = listOf(person)), setOf(person.id)).characters.single()
                 })
@@ -927,9 +954,9 @@ class WorldBookEditViewModel(
                     com.example.chatbar.data.local.EntityItemOrigins(source.source,
                         mapOf("/characters" to source.value.characters.indices.map { it })))
                 importedCharacterSections = null
-                _availableCharacterCards.value = characterRepository.getAll().filter { card ->
-                    card.editMode == CharacterEditMode.STRUCTURED && card.characters.any { it.name.isNotBlank() }
-                }
+                try { reloadCharacterSources() }
+                catch (error: CancellationException) { throw error }
+                catch (error: Exception) { draftError = "人物信息已清空，刷新导入列表失败：${error.message}" }
             }
             onResult(result)
         }

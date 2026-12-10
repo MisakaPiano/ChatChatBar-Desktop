@@ -9,7 +9,9 @@ internal data class EntityEditSource(
     val payloadField: String? = null
 )
 
-internal data class EntityEditRecord<T>(val value: T, val source: EntityEditSource)
+internal data class EntityEditRecord<T>(val value: T, val source: EntityEditSource,
+    /** Optional in-memory row witnesses read under the same source lock. */
+    val itemWitnesses: Map<String, List<String>> = emptyMap())
 
 /** Each output item names its original index; null denotes a genuinely new item.
  * UI/draft callers must preserve actual operation provenance. Matching contents
