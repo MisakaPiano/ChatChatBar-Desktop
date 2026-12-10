@@ -12,12 +12,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: old
-            source: 9eeb670d886fd7a5750609903e78da24a2ca744b
-            filters: --tests com.example.chatbar.data.repository.WorldBookDraftScreenHostUiTest.actualEntryDialogTypingIsAutoSavedAndColdRestoreKeepsThePendingText
           - label: fixed
-            source: c3ed196ba916971bb9891a6740f54d4e16d3f1ab
-            filters: --tests com.example.chatbar.data.repository.WorldBookDraftScreenHostUiTest.actualEntryDialogTypingIsAutoSavedAndColdRestoreKeepsThePendingText
+            source: ff2e23148e1aa52176a336733cba029d641545c0
+            filters: --tests com.example.chatbar.data.repository.WorldBookDraftPostCommitHostTest --tests com.example.chatbar.data.repository.WorldBookDraftScreenHostUiTest --tests com.example.chatbar.data.repository.WorldBookDraftLifecycleHostTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -56,7 +53,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: draft-modal-ui-${{ matrix.label }}-original
+          name: draft-raw-complete-persisted-editor-snapshot-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/test-results/testDebugUnitTest/

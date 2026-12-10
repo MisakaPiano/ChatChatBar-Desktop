@@ -201,4 +201,48 @@ class WorldBookDraftPostCommitHostTest {
         vm.viewModelScope.cancel();val reopened=editor();reopened.restoreDraft?.let { reopened.restoreDraft() }
         assertNull(reopened.entryModalState)
     }
+    @Test fun revertingPendingModalTextToItsOriginalValueUpdatesTheAlreadySavedDraft() {
+        seed();val bytes=bookFile.readBytes();val vm=editor()
+        vm.openEntryDialog(0);vm.updateEntryDialog(vm.entryModalState!!.copy(content="Temporary pending text"))
+        draft(vm)
+        val first=json.parseToJsonElement(draftFile.readText()).jsonObject.getValue("openModalState").jsonPrimitive.content
+        assertEquals("Temporary pending text",json.parseToJsonElement(first).jsonObject.getValue("content").jsonPrimitive.content)
+        vm.updateEntryDialog(vm.entryModalState!!.copy(content="First"))
+        assertEquals("First",vm.entries[0].content);draft(vm)
+        val saved=json.parseToJsonElement(draftFile.readText()).jsonObject.getValue("openModalState").jsonPrimitive.content
+        assertEquals("Reverted UI input must replace the older pending text in the actual draft","First",json.parseToJsonElement(saved).jsonObject.getValue("content").jsonPrimitive.content)
+        assertArrayEquals(bytes,bookFile.readBytes());assertEquals(listOf("left","right"),owners(payload()))
+        vm.viewModelScope.cancel();val reopened=editor();reopened.restoreDraft?.let { reopened.restoreDraft() }
+        assertEquals("First",reopened.entryModalState!!.content)
+    }
+    @Test fun revertingTheBookBodyUpdatesTheActualDraftWithoutChangingTheFormalBook() {
+        seed();val bytes=bookFile.readBytes();val vm=editor()
+        vm.description="Temporary body";draft(vm)
+        vm.description="";draft(vm)
+        assertEquals("",payload().getValue("description").jsonPrimitive.content)
+        assertArrayEquals(bytes,bookFile.readBytes());assertEquals(listOf("left","right"),owners(payload()))
+        vm.viewModelScope.cancel();val reopened=editor();reopened.restoreDraft?.let { reopened.restoreDraft() }
+        assertEquals("",reopened.description)
+    }
+    @Test fun closingDuringTheFirstActualDraftPublicationFlushesTheLatestUiState() {
+        seed();val bytes=bookFile.readBytes();val vm=editor()
+        vm.openEntryDialog(0);vm.updateEntryDialog(vm.entryModalState!!.copy(content="Discarded pending text"))
+        val storage=app.worldBookRepository.javaClass.getDeclaredField("storage").apply{isAccessible=true}.get(app.worldBookRepository) as JsonFileStorage
+        @Suppress("UNCHECKED_CAST")
+        val mutexes=JsonFileStorage::class.java.getDeclaredField("entityMutexes").apply{isAccessible=true}.get(storage) as ConcurrentHashMap<String,Mutex>
+        val real=mutexes.getValue("edit_drafts");val queued=CompletableDeferred<Unit>();check(real.tryLock());var held=true
+        val parent=vm.viewModelScope.coroutineContext[Job]!!;val previous=parent.children.toSet()
+        mutexes["edit_drafts"]=object:Mutex by real{override suspend fun lock(owner:Any?){queued.complete(Unit);real.lock(owner)}}
+        try{
+            var exited=false;vm.saveDraftAndExit{exited=true};drive{queued.isCompleted}
+            val manual=parent.children.first{it !in previous}
+            vm.dismissEntryDialog();real.unlock();held=false;mutexes["edit_drafts"]=real
+            drive{manual.isCompleted};assertFalse(exited)
+            // Exercise the actual debounce, not another manual Save that could mask a lost reschedule.
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(700))
+            drive{draftFile.exists()&&json.parseToJsonElement(draftFile.readText()).jsonObject["openModalState"].let{it==null||it is JsonNull}}
+            assertArrayEquals(bytes,bookFile.readBytes());assertEquals(listOf("left","right"),owners(payload()))
+            vm.viewModelScope.cancel();val reopened=editor();reopened.restoreDraft?.let{reopened.restoreDraft()};assertNull(reopened.entryModalState)
+        }finally{if(held)real.unlock();mutexes["edit_drafts"]=real}
+    }
 }
