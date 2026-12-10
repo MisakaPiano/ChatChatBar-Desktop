@@ -108,7 +108,7 @@ class EditorDraftRepository(
                     require(prior == null) { "已有草稿没有原文来源，未覆盖" }
                     publishNew(ENTITY_TYPE, destination, normalized, EditorDraft.serializer(), projection::published, checkCommitAllowed)
                 } else {
-                    val (sourceRaw, beforePayload) = worldBookEditPayload(origins.source, json)
+                    val (sourceRaw, beforePayload) = worldBookEditPayload(origins.source, json, boundTargetId = normalized.targetId)
                     val rendered = renderEditedRepresentation(sourceRaw, beforePayload,
                         checkNotNull(normalized.worldBookPayload), WorldBook.serializer(), origins)
                     publishWithRawFields(ENTITY_TYPE, destination, normalized, EditorDraft.serializer(),

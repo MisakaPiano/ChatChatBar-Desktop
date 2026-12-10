@@ -119,7 +119,11 @@ class WorldBookRepository(private val storage: JsonFileStorage) {
                     (origins.source.retained != null && expectedTarget?.rawSha256 != origins.source.rawSha256))
                     throw WorldBookSourceVersionConflictException()
             }
-            val (raw, before) = worldBookEditPayload(origins.source, storage.json)
+            val (raw, before) = try {
+                worldBookEditPayload(origins.source, storage.json, boundTargetId = planned.id.takeIf { current != null })
+            } catch (_: com.example.chatbar.data.local.WorldBookEditTargetMismatchException) {
+                throw WorldBookSourceVersionConflictException()
+            }
             if (current != null && origins.source.entityType == "edit_drafts") {
                 val baseline = baseUnownedHash ?: fingerprint(raw, WorldBook.serializer())
                 if (fingerprint(file(ENTITY_TYPE, planned.id), WorldBook.serializer()) != baseline)
