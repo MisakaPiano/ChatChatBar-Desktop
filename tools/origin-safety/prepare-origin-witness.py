@@ -3,7 +3,7 @@ import subprocess,hashlib,shutil,json,sys
 expected=sys.argv[1]
 assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()==expected
 before={str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in Path('app/app/src/main').rglob('*.kt')}
-tests={'PresetDependencyIdentityBoundaryTest':'domain/card'}
+tests={'PresetIdentitySelectionTest':'domain/card','PresetDependencyIdentityBoundaryTest':'domain/card'}
 for name,package in tests.items():
  src=Path('tools/origin-safety')/(name+'.kt');dst=Path('app/app/src/test/java/com/example/chatbar')/package/(name+'.kt')
  dst.parent.mkdir(parents=True,exist_ok=True)

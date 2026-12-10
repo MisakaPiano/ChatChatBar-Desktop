@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: old
-            source: 5c8b9e0bc60b3a8fcccf53c1759d6d27c096828e
+          - label: fixed
+            source: 9916cd65d0ca4a7a5543b5955d4661cb91f1334b
             prepare: prepare-origin-witness.py
-            filters: --tests com.example.chatbar.domain.card.PresetDependencyIdentityBoundaryTest
+            filters: --tests com.example.chatbar.domain.card.PresetDependencyIdentityBoundaryTest --tests com.example.chatbar.domain.card.PresetIdentitySelectionTest --tests com.example.chatbar.domain.card.WorldBookReusePolicyTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -55,7 +55,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: preset-identity-boundaries-before-original
+          name: preset-identity-final-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/test-results/testDebugUnitTest/

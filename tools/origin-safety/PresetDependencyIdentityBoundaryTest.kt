@@ -135,4 +135,40 @@ class PresetDependencyIdentityBoundaryTest {
         assertEquals(setOf("legacy content 1", "legacy content 2"),
             WorldBookEngine().evaluateAll(selected, emptyList()).map { it.entry.content }.toSet())
     }
+
+    @Test fun ordinaryDecodedPackageRetainsSameIdSourcesInReverseOrder(): Unit = runBlocking {
+        inject(service, "manifest", PresetManifest(entries = listOf(character, world,
+            other.copy(file = "source-review/same-id-other.json"))))
+        val pkg = service.characterPackage(character.copy(worldBookPresetKeys = listOf("other", "source")))
+        // Exercise normal JSON import validation too, without a catalog preset key.
+        val raw = storage.json.encodeToString(CharacterCardPackage.serializer(), pkg.copy(
+            worldBooks = pkg.worldBooks.map { it.copy(name = "World") }))
+        val decoded = transfers.decode(raw)
+        assertEquals(listOf("other", "source"), decoded.worldBooks.map { it.sourcePresetKey })
+        val first = transfers.importNew(decoded)
+        val selected = coldSelected(first.id, 2)
+        assertEquals(listOf("other", "source"), selected.map { it.sourcePresetKey })
+        assertEquals(setOf("different synthetic content", "same synthetic content"),
+            WorldBookEngine().evaluateAll(selected, emptyList()).map { it.entry.content }.toSet())
+        val originals = selected.associate { it.id to record("world_books", it.id).readBytes() }
+        val second = transfers.importNew(decoded)
+        assertEquals(selected.map { it.id }, coldSelected(second.id, 2).map { it.id })
+        assertEquals(2, books.getAll().size)
+        originals.forEach { (id, bytes) -> assertArrayEquals(bytes, record("world_books", id).readBytes()) }
+    }
+
+    @Test fun emptyKeyOrdinaryPackageCreatesThenReusesLegacyBookWithoutRewritingIt(): Unit = runBlocking {
+        val pkg = service.characterPackage(character)
+        val decoded = transfers.decode(storage.json.encodeToString(CharacterCardPackage.serializer(),
+            pkg.copy(worldBooks = pkg.worldBooks.map { it.copy(sourcePresetKey = "") })))
+        val first = transfers.importNew(decoded)
+        val selected = coldSelected(first.id, 1).single()
+        assertNull(selected.sourcePresetKey)
+        assertEquals("same synthetic content", WorldBookEngine().evaluateAll(listOf(selected), emptyList()).single().entry.content)
+        val original = record("world_books", selected.id).readBytes()
+        val second = transfers.importNew(decoded)
+        assertEquals(listOf(selected.id), coldSelected(second.id, 1).map { it.id })
+        assertEquals(1, books.getAll().size)
+        assertArrayEquals(original, record("world_books", selected.id).readBytes())
+    }
 }
