@@ -312,13 +312,31 @@ internal object PreservedEntityJson {
                 val identifiable = itemDescriptor.kind in listOf(StructureKind.CLASS, StructureKind.OBJECT) &&
                     (0 until itemDescriptor.elementsCount).any { itemDescriptor.getElementName(it) == "id" }
                 val byId = if (identifiable) before.indices.groupBy { (before[it] as? JsonObject)?.get("id") } else emptyMap()
+                // Equal modeled content cannot establish which duplicate item
+                // survived an edit/delete. Only an unchanged whole group has a
+                // stable positional correspondence without a source witness.
+                val unchangedDuplicateGroups = byId.filter { (id, indices) ->
+                    val survivors = after.filter { (it as? JsonObject)?.get("id") == id }
+                    if ((indices.size < 2 && survivors.size < 2) ||
+                        indices.none { node.items[it].hasUnknown() }) return@filter false
+                    require(survivors.isEmpty() || survivors == indices.map { before[it] }) {
+                        "重复身份条目的来源无法确认，原记录已保留"
+                    }
+                    survivors.isNotEmpty()
+                }
+                val duplicateOffsets = mutableMapOf<JsonElement?, Int>()
                 output.write('['.code); val used = mutableSetOf<Int>()
                 after.forEachIndexed { index, item ->
                     if (index > 0) output.write(','.code)
                     val id = (item as? JsonObject)?.get("id")
                     val candidates = if (identifiable && id != null) byId[id].orEmpty() else before.indices.toList()
                     val exact = candidates.filter { it !in used && before[it] == item }
-                    val match = if (identifiable && candidates.size == 1 && candidates.single() !in used)
+                    val duplicateGroup = unchangedDuplicateGroups[id]
+                    val match = if (duplicateGroup != null) {
+                        val offset = duplicateOffsets.getOrDefault(id, 0)
+                        duplicateOffsets[id] = offset + 1
+                        duplicateGroup[offset]
+                    } else if (identifiable && candidates.size == 1 && candidates.single() !in used)
                         candidates.single() else exact.singleOrNull()
                     if (match != null) {
                         used += match; value(node.items[match], itemDescriptor, before[match], item, "$path/$index")
