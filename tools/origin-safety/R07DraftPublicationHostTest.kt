@@ -119,7 +119,11 @@ class R07DraftPublicationHostTest {
         payload = com.example.chatbar.data.local.entity.FormatCard(id=id,name=name,content="Retain body",createdAt=1), base=null)
     private fun draftFile(id: String) = File(app.filesDir, "entities/edit_drafts/$id.json")
     private fun seedPair(): Pair<com.example.chatbar.data.local.entity.EditorDraft, com.example.chatbar.data.local.entity.EditorDraft> =
-        kotlinx.coroutines.runBlocking { drafts.save(draft("a")) to drafts.save(draft("b")) }
+        kotlinx.coroutines.runBlocking {
+            val a=drafts.save(draft("a"));val b=drafts.save(draft("b"))
+            drafts.getAll() // Complete normal startup before the controlled sibling failure.
+            a to b
+        }
     private fun corrupt(draft: com.example.chatbar.data.local.entity.EditorDraft): ByteArray {
         draftFile(draft.id).writeText("{synthetic-broken-sibling")
         return draftFile(draft.id).readBytes()
