@@ -6,6 +6,7 @@ import com.example.chatbar.data.local.JsonFileStorage
 import com.example.chatbar.data.local.entity.*
 import com.example.chatbar.data.repository.ChatRepository
 import com.example.chatbar.domain.memory.MemoryHashes
+import com.example.chatbar.domain.chat.SaveSlotPackageStorage
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -100,6 +101,39 @@ class BackupDeclaredIdentityEntryHostTest {
     @Test fun nestedUnknownCoverageSourceCannotRewriteTheRealUnit() = memoryUnknown("sourceId")
     @Test fun nestedUnknownCoverageTextCannotAddARealUnit() = memoryUnknown("text")
     @Test fun unknownNodesCannotBecomeMemoryProofNodes() = memoryUnknown("nodes")
+    @Test fun repeatedUnknownDraftIdsDoNotFailIncomingValidation() = incomingDraftIdentity("authored-same", true)
+    @Test fun blankUnknownDraftIdDoesNotFailIncomingValidation() = incomingDraftIdentity("", false)
+    @Test fun duplicateDeclaredFormatIdsStillFailValidation() = runBlocking {
+        val root = temporary.newFolder()
+        val first = format(root, "same", "One", "first")
+        write(root, "entities/format_cards/second-file.json", first.readText())
+        val before = snapshot(root)
+        var rejected = false
+        try { BackupEntityValidator.validateTree(context(root), root, checkActive = {}) }
+        catch (expected: IllegalStateException) {
+            assertTrue(expected.message.orEmpty().contains("实体 ID")); rejected = true
+        }
+        assertTrue("declared entity ID uniqueness remains enforced", rejected)
+        assertEquals(before, snapshot(root))
+    }
+
+    private fun incomingDraftIdentity(unknownId: String, two: Boolean) = runBlocking {
+        val source = temporary.newFolder(); val local = temporary.newFolder(); card(source); session(source)
+        val ids = if (two) listOf("session", "second-session") else listOf("session")
+        for (id in ids) {
+            if (id != "session") write(source, "entities/chat_sessions/$id.json", backupJson.encodeToString(
+                ChatSession(id, "card", id, createdAt = 1, updatedAt = 2)))
+            val draft = backupJson.encodeToJsonElement(ChatDraft(id, "draft:$id", updatedAt = 1)).jsonObject
+            write(source, "entities/chat_drafts/$id.json", JsonObject(draft + ("id" to JsonPrimitive(unknownId))).toString())
+        }
+        restore(local, source, AppBackupSelection(characterIds = setOf("card"), sessions = ids.associateWith { BackupSessionChoice() }),
+            AppBackupRestoreMode.UPDATE_EXISTING)
+        val reader = ChatRepository(JsonFileStorage(context(local)))
+        for (id in ids) {
+            assertEquals("draft:$id", reader.getSessionDraft(id))
+            assertEquals(JsonPrimitive(unknownId), backupJson.parseToJsonElement(File(local, "entities/chat_drafts/$id.json").readText()).jsonObject["id"])
+        }
+    }
     @Test fun packagedPlayerReferencesAgreeWithTheRestoredHeaderAndCard() = runBlocking {
         val source = temporary.newFolder(); val local = temporary.newFolder(); card(source); session(source)
         val reference = PlayerCharacterReference("card", "person")
@@ -114,6 +148,7 @@ class BackupDeclaredIdentityEntryHostTest {
             fun put(name: String, text: String) { zip.putNextEntry(ZipEntry(name)); zip.write(text.toByteArray()); zip.closeEntry() }
             put("manifest.json", backupJson.encodeToString(slot))
             put("messages.jsonl", backupJson.encodeToString(message) + "\n")
+            put("rag.jsonl", ""); put("voices.jsonl", ""); put("voice_anchors.jsonl", "")
         }
         write(source, "entities/save_slots/slot.json", backupJson.encodeToString(slot.copy(packageRef = slot.packageRef!!.copy(byteLength = packageFile.length()))))
         restore(local, source, selectedSession(), AppBackupRestoreMode.ADD_COPIES)
@@ -129,6 +164,12 @@ class BackupDeclaredIdentityEntryHostTest {
         assertEquals(header.playerAvatar, manifest.playerAvatar)
         assertEquals(header.playerImageProfile, manifest.playerImageProfile)
         assertEquals("synthetic_blue_eyes", manifest.playerImageProfile?.positivePrompt)
+        val coldRoot = temporary.newFolder()
+        val cold = File(local, "save_slot_packages/" + header.packageRef!!.fileName).inputStream().use {
+            SaveSlotPackageStorage(context(coldRoot)).importPackage(it, header.sessionId) { "Cold imported" }.slot
+        }
+        assertEquals(expected, cold.playerAvatar?.character)
+        assertEquals(expected, cold.playerImageProfile?.character)
     }
 
     private fun memoryUnknown(kind: String) = runBlocking {
@@ -214,6 +255,7 @@ class BackupDeclaredIdentityEntryHostTest {
         val incoming = temporary.newFolder()
         val summary = packed.inputStream().use { archive.extract(it, null, incoming, local, 10) }
         val incomingBefore = snapshot(incoming)
+        BackupEntityValidator.validateTree(context(local), File(incoming, "files"), checkActive = {})
         val workspace = temporary.newFolder()
         val prepared = File(workspace, "prepared")
         BackupMergeEngine(local, incoming, prepared, summary, mode, {}).build()
