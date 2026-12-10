@@ -131,4 +131,75 @@ class R07WorldBookSaveEntryHostTest {
         assertNotNull(saved["futureRoot"])
         assertTrue(bookFile.readText().contains("2e+05"))
     }
+
+    private fun owners(): List<String?> = json.parseToJsonElement(bookFile.readText()).jsonObject
+        .getValue("entries").jsonArray.map {
+            it.jsonObject["futureEntry"]?.jsonObject?.get("owner")?.jsonPrimitive?.content
+        }
+
+    @Test fun deleteFirstRetainsTheEditedSecondRowsUnknownOwner() {
+        val vm = editor()
+        vm.updateEntry(1, vm.entries[1].copy(content = "First")); vm.deleteEntry(0)
+        save(vm)
+        assertEquals(listOf("right"), owners())
+        assertEquals("First", json.parseToJsonElement(bookFile.readText()).jsonObject
+            .getValue("entries").jsonArray.single().jsonObject.getValue("content").jsonPrimitive.content)
+    }
+
+    @Test fun secondSaveRebasesOriginsToTheActualPublishedOrder() {
+        val vm = editor()
+        vm.deleteEntry(0); save(vm)
+        vm.updateEntry(0, vm.entries[0].copy(content = "Saved twice")); save(vm)
+        assertEquals(listOf("right"), owners())
+        assertTrue(bookFile.readText().contains("Saved twice"))
+        assertTrue(bookFile.readText().contains("2e+05"))
+    }
+
+    @Test fun appendedDuplicateIdDoesNotInheritAnOldRowsUnknownFields() {
+        val vm = editor()
+        vm.addEntry(vm.entries[0].copy(content = "Genuinely new row")); save(vm)
+        assertEquals(listOf("left", "right", null), owners())
+        vm.deleteEntry(0); save(vm)
+        assertEquals(listOf("right", null), owners())
+    }
+
+    @Test fun deletingAllThenAddingReusedIdKeepsRootButNotDeletedRowPayload() {
+        val vm = editor(); val newRow = vm.entries[0].copy(content = "Replacement row")
+        vm.deleteEntry(1); vm.deleteEntry(0); vm.addEntry(newRow); save(vm)
+        assertEquals(listOf<String?>(null), owners())
+        assertTrue(bookFile.readText().contains("2e+05"))
+    }
+
+    @Test fun toggleAndRepeatedSaveKeepBothDistinctUnknownOwners() {
+        val vm = editor(); val before = vm.entries.map { it.enabled }
+        vm.toggleEntry(1); save(vm); save(vm)
+        assertEquals(listOf("left", "right"), owners())
+        val enabled = json.parseToJsonElement(bookFile.readText()).jsonObject
+            .getValue("entries").jsonArray.map { it.jsonObject.getValue("enabled").jsonPrimitive.boolean }
+        assertEquals(listOf(before[0], !before[1]), enabled)
+    }
+
+    @Test fun changedRawSourceRejectsStaleOriginsWithoutOverwritingTheNewerFile() {
+        val vm = editor()
+        val newer = bookFile.readText().replace("2e+05", "3e+05")
+        bookFile.writeText(newer)
+        vm.updateEntry(0, vm.entries[0].copy(content = "Stale edit"))
+        var success = false
+        vm.save(onSuccess = { success = true })
+        drive { success || (!vm.isSaving.value && vm.draftError != null) }
+        assertFalse("A stale source version must not overwrite the newer file", success)
+        assertNotNull(vm.draftError)
+        assertEquals(newer, bookFile.readText())
+    }
+
+    @Test fun explicitDiscardReloadsOriginalRowsAndTheirSourceWitness() {
+        val vm = editor()
+        vm.updateEntry(0, vm.entries[0].copy(content = "Discard this")); vm.deleteEntry(1)
+        var discarded = false
+        vm.discardDraft { discarded = true }; drive { discarded }
+        assertEquals(listOf("First", "Second"), vm.entries.map { it.content })
+        vm.updateEntry(1, vm.entries[1].copy(content = "Kept after discard")); vm.deleteEntry(0)
+        save(vm)
+        assertEquals(listOf("right"), owners())
+    }
 }
