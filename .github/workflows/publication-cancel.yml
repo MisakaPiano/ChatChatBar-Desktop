@@ -12,7 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: initial-old
+          - label: delayed-old
             source: 1257a739e329e93eb4c38b2684d6da4a6f357281
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
@@ -42,7 +42,7 @@ jobs:
         working-directory: app
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.data.repository.RepositoryInitialPublicationSnapshotTest --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.data.repository.RepositoryDelayedInitializationSnapshotTest --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
       - name: Preserve actual source and results
         if: always()
         run: |
