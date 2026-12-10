@@ -782,13 +782,12 @@ class WorldBookEditViewModel(
     private fun observeDiscardedDrafts() {
         viewModelScope.launch {
             draftRepository.drafts.collect { drafts ->
-                val remembered = loadedDraft ?: restoreDraft
+                val remembered = loadedDraft ?: restoreDraft ?: ignoredDraft
                 // A management-list discard must also invalidate a retained editor.
                 // Internal discard/save already owns its reset while not ready/saving.
                 if (draftReady && !_isSaving.value && remembered != null && drafts.none { it.id == remembered.id }) {
                     discardDraft()
                 }
-                if (ignoredDraft?.let { ignored -> drafts.none { it.id == ignored.id } } == true) ignoredDraft = null
             }
         }
     }
@@ -1134,7 +1133,8 @@ class WorldBookEditViewModel(
         val captured = entryOrigins.snapshot(payload.entries.size)
         val modalSnapshot = entryModalState
         val draft = draftRepository.worldBookDraft(
-            targetId = if (sourceDeleted) null else activeWorldBookId,
+            // Missing formal data changes explicit publication, not this EDIT draft identity.
+            targetId = activeWorldBookId,
             draftSessionId = draftSessionId,
             payload = payload,
             base = baseBook,

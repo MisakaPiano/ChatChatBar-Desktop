@@ -296,6 +296,7 @@ class JsonFileStorage(private val context: Context) {
         retainedSourceOwner: RetainedEntitySource.Owner? = null,
         identityOf: (T) -> String
     ): EntityEditRecord<T>? {
+        retainedSourceOwner?.requireStorage(context.filesDir, entityType)
         var retained: RetainedEntitySource? = null
         var delivered = false
         try {
@@ -643,6 +644,8 @@ class JsonFileStorage(private val context: Context) {
             retainedSourceOwner: RetainedEntitySource.Owner? = null,
             checkCommitAllowed: () -> Unit = {}
         ) {
+            // Validate before write revision, staged output, projection or publication.
+            retainedSourceOwner?.requireStorage(context.filesDir, type)
             val captured = if (onPublished == null && onPublishedEdit == null) planned else freezeForPublication(planned, serializer)
             checkCommitAllowed()
             val destination = file(type, id)
@@ -859,6 +862,7 @@ class JsonFileStorage(private val context: Context) {
         retainedSourceOwner: RetainedEntitySource.Owner? = null,
         identityOf: (T) -> String
     ): EntityEditRecord<T> {
+      retainedSourceOwner?.requireStorage(context.filesDir, entityType)
       // Freeze caller-owned lists before waiting for the storage lock.
       val origins = itemOrigins?.snapshot()
       val planned = if (origins == null && onPublished == null) entity else try {

@@ -101,11 +101,23 @@ internal class RetainedEntitySource private constructor(
             release.forEach{it.retire()}
         }
 
+        fun requireStorage(root:File, type:String) {
+            if(root.canonicalFile!=domainRoot.canonicalFile || type!=entityType)
+                throw IOException("Editor source owner belongs to another data root or entity type")
+            synchronized(monitor){if(closed)throw IOException("Editor source owner has ended")}
+        }
+
         fun capture(file:File, source:EntityEditSource,checkActive:()->Unit):RetainedEntitySource {
             require(source.entityType==entityType && source.payloadField==null && source.retained==null)
             checkActive()
             synchronized(monitor){if(closed)throw IOException("Editor source owner has ended")}
             val domain=domainRoot.canonicalFile
+            // All admitted input/staged bytes belong to this owner's collection.
+            // Refuse before creating a snapshot or touching orphan cleanup.
+            val collection=File(domain,"entities/$entityType").canonicalFile.toPath()
+            val input=file.canonicalFile.toPath()
+            if(!collection.startsWith(domain.toPath()) || input==collection || !input.startsWith(collection))
+                throw IOException("Editor source bytes belong to another data root")
             val noBackup=noBackupRoot.canonicalFile
             val root=File(noBackup,DIRECTORY)
             if(Files.isSymbolicLink(root.toPath()) ||
