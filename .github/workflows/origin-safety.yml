@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: first92-r08-adjacent5
-            source: 92dfe5b56cc982eed696f794f030a6ecdb410233
+          - label: after-r08-preserving18
+            source: 345c0f6bb870782907b5b8944c4d8c44ceaf047d
             prepare: prepare-r08-host.py
-            filters: --tests com.example.chatbar.domain.backup.R08OwnerProjectionCompatibilityTest
+            filters: --tests com.example.chatbar.domain.backup.R08MediaOwnerShapeTest --tests com.example.chatbar.domain.backup.R08OwnerProjectionCompatibilityTest --tests com.example.chatbar.domain.backup.BackupJsonStreamTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
