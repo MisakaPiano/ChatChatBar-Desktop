@@ -33,7 +33,7 @@ import org.robolectric.annotation.LooperMode
 @LooperMode(LooperMode.Mode.PAUSED)
 class R09CharacterAliasSaveHostTest {
     private lateinit var app:ChatBarApp
-    private lateinit var assets:AssetManager
+    private lateinit var fixtureAssets:AssetManager
     private lateinit var archive:File
     private val models=mutableListOf<CharacterEditViewModel>()
     private val errors=java.util.concurrent.CopyOnWriteArrayList<Throwable>()
@@ -48,10 +48,10 @@ class R09CharacterAliasSaveHostTest {
             z.putNextEntry(ZipEntry("assets/presets/manifest.json"))
             z.write(Json.encodeToString(PresetManifest.serializer(),PresetManifest()).toByteArray());z.closeEntry()
         }
-        assets=AssetManager::class.java.getDeclaredConstructor().newInstance()
-        val cookie=AssetManager::class.java.getDeclaredMethod("addAssetPath",String::class.java).apply{isAccessible=true}.invoke(assets,archive.absolutePath) as Int
+        fixtureAssets=AssetManager::class.java.getDeclaredConstructor().newInstance()
+        val cookie=AssetManager::class.java.getDeclaredMethod("addAssetPath",String::class.java).apply{isAccessible=true}.invoke(fixtureAssets,archive.absolutePath) as Int
         check(cookie>0)
-        val context=object:ContextWrapper(base){override fun getAssets()=assets}
+        val context=object:ContextWrapper(base){override fun getAssets()=fixtureAssets}
         ContextWrapper::class.java.getDeclaredMethod("attachBaseContext",Context::class.java).apply{isAccessible=true}.invoke(app,context)
         ChatBarApp::class.java.getDeclaredField("instance").apply{isAccessible=true}.set(null,app)
         ChatBarApp::class.java.getDeclaredMethod("initializeDependencies").apply{isAccessible=true}.invoke(app)
@@ -63,7 +63,7 @@ class R09CharacterAliasSaveHostTest {
             if(errors.isNotEmpty()) throw AssertionError("Unexpected host failure",errors.first())
         } finally {
             Thread.setDefaultUncaughtExceptionHandler(handler)
-            if(::assets.isInitialized)assets.close()
+            if(::fixtureAssets.isInitialized)fixtureAssets.close()
             if(::archive.isInitialized)check(archive.delete()||!archive.exists())
         }
     }
