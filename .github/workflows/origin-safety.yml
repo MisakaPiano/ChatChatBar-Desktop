@@ -14,11 +14,8 @@ jobs:
       matrix:
         include:
           - label: old
-            source: ff2e23148e1aa52176a336733cba029d641545c0
-            filters: --tests com.example.chatbar.domain.card.SpeakerMigrationIsolationTest --tests com.example.chatbar.domain.card.SpeakerMigrationRawIntegrationTest
-          - label: fixed
             source: 6e8f12a06fd6c5d18b3416c3f1339720c6cc90be
-            filters: --tests com.example.chatbar.domain.card.SpeakerMigrationIsolationTest --tests com.example.chatbar.domain.card.SpeakerMigrationRawIntegrationTest --tests com.example.chatbar.domain.card.SpeakerMigrationRawBoundaryTest --tests com.example.chatbar.domain.card.SpeakerMigrationPreservationTest --tests com.example.chatbar.domain.card.CharacterSpeakerMigrationTest --tests com.example.chatbar.data.repository.RepositoryPublicationCancellationTest --tests com.example.chatbar.data.repository.WorldBookRawDraftHostTest.actualDraftReopenAndTwoFormalSavesKeepTheSameSurvivingOwner
+            filters: --tests com.example.chatbar.domain.card.SpeakerMigrationInputIoTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -57,7 +54,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: bootstrap-integration-${{ matrix.label }}-original
+          name: bootstrap-input-io-before-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/test-results/testDebugUnitTest/
