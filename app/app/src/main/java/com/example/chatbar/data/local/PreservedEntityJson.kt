@@ -36,13 +36,14 @@ internal object PreservedEntityJson {
         }
         val before = json.encodeToJsonElement(serializer, current)
         val after = json.encodeToJsonElement(serializer, planned)
+        val validationAfter = validationView(after, planned, serializer, json, itemOrigins?.arrays.orEmpty())
         val node = Parser(source, json, checkActive).use { it.root(serializer.descriptor) }
         RandomAccessFile(source, "r").use { file ->
             val render = Renderer(file, output, json, checkActive, remappedItemIds, materializeAbsentFields,
                 itemOrigins?.arrays.orEmpty())
+            render.validateOrigins(node, serializer.descriptor, before, validationAfter, after)
             render.copy(0, node.start)
             render.value(node, serializer.descriptor, before, after)
-            render.requireAllOriginsUsed()
             render.copy(node.end, file.length())
         }
     }
@@ -267,23 +268,210 @@ internal object PreservedEntityJson {
         }
     }
 
+    private class OriginBranch {
+        var owns = false
+        val children = linkedMapOf<String, OriginBranch>()
+    }
+
+    private fun originBranch(paths: Collection<String>): OriginBranch = OriginBranch().also { root ->
+        for (path in paths) {
+            require(path.isEmpty() || path.startsWith('/')) { "条目来源路径无效" }
+            var branch = root
+            val tokens = if (path.isEmpty()) emptyList() else path.substring(1).split('/')
+            for (raw in tokens) {
+                var index = 0
+                while (index < raw.length) {
+                    if (raw[index] == '~') {
+                        require(index + 1 < raw.length && raw[index + 1] in "01") { "条目来源路径转义无效" }
+                        index += 2
+                    } else index++
+                }
+                val key = raw.replace("~1", "/").replace("~0", "~")
+                branch = branch.children.getOrPut(key) { OriginBranch() }
+            }
+            branch.owns = true
+        }
+    }
+
+    private fun declaredChild(descriptor: SerialDescriptor, key: String): SerialDescriptor =
+        if (descriptor.kind == StructureKind.MAP) descriptor.getElementDescriptor(1)
+        else {
+            require(descriptor.kind in listOf(StructureKind.CLASS, StructureKind.OBJECT)) { "来源路径没有对应的声明字段" }
+            val index = descriptor.getElementIndex(key)
+            require(index >= 0) { "来源路径没有对应的声明字段" }
+            descriptor.getElementDescriptor(index)
+        }
+
+    private fun arrayIndex(key: String, size: Int): Int {
+        val index = key.toIntOrNull()
+        require(index != null && index >= 0 && index.toString() == key && index < size) { "来源路径没有对应的计划条目" }
+        return index
+    }
+
+    /** A validation-only view restores a logically empty optional array that an
+     * EncodeDefault.NEVER serializer omitted. The original serializer must prove
+     * that adding it changes no modeled value. The real output keeps its omission.
+     */
+    private fun <T> validationView(after: JsonElement, planned: T, serializer: KSerializer<T>,
+                                   json: Json, origins: Map<String, List<Int?>>): JsonElement {
+        val emptyPaths = origins.filterValues { it.isEmpty() }.keys
+        if (emptyPaths.isEmpty()) return after
+        val root = originBranch(emptyPaths)
+        var inserted = false
+        fun inject(descriptor: SerialDescriptor, value: JsonElement?, branch: OriginBranch): JsonElement? {
+            var result = value
+            if (branch.owns) {
+                require(descriptor.kind == StructureKind.LIST) { "来源证明必须对应声明列表" }
+                if (result == null) { result = JsonArray(emptyList()); inserted = true }
+            }
+            if (branch.children.isEmpty()) return result
+            return when (descriptor.kind) {
+                StructureKind.CLASS, StructureKind.OBJECT, StructureKind.MAP -> {
+                    val objectValue = result as? JsonObject ?: if (result == null) JsonObject(emptyMap())
+                        else throw IllegalArgumentException("来源路径没有对应的计划对象")
+                    val fields = objectValue.toMutableMap()
+                    for ((key, child) in branch.children) {
+                        val next = inject(declaredChild(descriptor, key), objectValue[key], child)
+                        if (next != null) fields[key] = next
+                    }
+                    JsonObject(fields)
+                }
+                StructureKind.LIST -> {
+                    val array = result as? JsonArray ?: throw IllegalArgumentException("来源路径没有对应的计划列表")
+                    val items = array.toMutableList()
+                    for ((key, child) in branch.children) {
+                        val index = arrayIndex(key, items.size)
+                        items[index] = requireNotNull(inject(descriptor.getElementDescriptor(0), items[index], child))
+                    }
+                    JsonArray(items)
+                }
+                else -> throw IllegalArgumentException("来源路径不能穿过该声明值")
+            }
+        }
+        val result = requireNotNull(inject(serializer.descriptor, after, root))
+        if (inserted) require(json.decodeFromJsonElement(serializer, result) == planned) {
+            "省略字段并非逻辑空列表，原记录已保留"
+        }
+        return result
+    }
+
+    /** Shared by validation and rendering; content equality is never evidence
+     * for a changed unowned item without a declared stable ID or explicit origin.
+     */
+    private fun sourceIndices(nodes: List<Node>, descriptor: SerialDescriptor, before: JsonArray,
+                              after: JsonArray, origins: List<Int?>?, checkActive: () -> Unit,
+                              remapping: List<Pair<String, String>>? = null): List<Int?> {
+        require(nodes.size == before.size) { "原列表与已建模来源不一致" }
+        if (remapping != null) {
+            require(origins == null && remapping.size == before.size && before.size == after.size) {
+                "复制对应与条目来源意图不一致"
+            }
+            before.forEachIndexed { index, item ->
+                checkActive()
+                val old = item as? JsonObject ?: error("复制来源条目缺少身份")
+                val next = after[index] as? JsonObject ?: error("复制目标条目缺少身份")
+                val (from, to) = remapping[index]
+                require(old["id"] == JsonPrimitive(from) && next["id"] == JsonPrimitive(to))
+                require(old - "id" == next - "id") { "复制映射与已建模内容不符" }
+            }
+            return before.indices.map { it }
+        }
+        val identifiable = descriptor.kind in listOf(StructureKind.CLASS, StructureKind.OBJECT) &&
+            (0 until descriptor.elementsCount).any { descriptor.getElementName(it) == "id" }
+        if (origins != null) {
+            require(origins.size == after.size) { "条目来源数量不一致" }
+            val retained = origins.filterNotNull()
+            require(retained.size == retained.distinct().size && retained.all { it in before.indices }) {
+                "条目来源重复或越界，原记录已保留"
+            }
+            if (identifiable) origins.forEachIndexed { index, source ->
+                checkActive()
+                if (source != null) require((before[source] as? JsonObject)?.get("id") ==
+                    (after[index] as? JsonObject)?.get("id")) { "编辑条目不能借用其他身份的来源" }
+            }
+            return origins
+        }
+        if (!identifiable && nodes.any { it.hasUnknown() }) {
+            require(after.isEmpty() || before == after) { "无声明身份的条目来源无法确认，原记录已保留" }
+            return after.indices.map { it }
+        }
+        val byId = if (identifiable) before.indices.groupBy { (before[it] as? JsonObject)?.get("id") } else emptyMap()
+        val afterById = if (identifiable) after.groupBy { (it as? JsonObject)?.get("id") } else emptyMap()
+        val unchangedGroups = byId.filter { (id, indices) ->
+            val survivors = afterById[id].orEmpty()
+            if ((indices.size < 2 && survivors.size < 2) || indices.none { nodes[it].hasUnknown() }) return@filter false
+            require(survivors.isEmpty() || survivors == indices.map { before[it] }) { "重复身份条目的来源无法确认，原记录已保留" }
+            survivors.isNotEmpty()
+        }
+        val offsets = mutableMapOf<JsonElement?, Int>()
+        val used = mutableSetOf<Int>()
+        return after.map { item ->
+            checkActive()
+            val id = (item as? JsonObject)?.get("id")
+            val candidates = if (identifiable && id != null) byId[id].orEmpty() else before.indices.toList()
+            val group = unchangedGroups[id]
+            val match = if (group != null) {
+                val offset = offsets.getOrDefault(id, 0); offsets[id] = offset + 1; group[offset]
+            } else if (identifiable && candidates.size == 1 && candidates.single() !in used) candidates.single()
+            else candidates.filter { it !in used && before[it] == item }.singleOrNull()
+            if (match != null) used += match
+            else require(candidates.none { nodes[it].hasUnknown() }) { "无法证明条目与原扩展字段的归属，原记录已保留" }
+            match
+        }
+    }
+
     private class Renderer(val file: RandomAccessFile, val output: OutputStream, val json: Json,
                            val checkActive: () -> Unit = {},
                            val remappedItemIds: Map<String, List<Pair<String, String>>> = emptyMap(),
                            val materializeAbsentFields: Boolean = false,
                            val itemOrigins: Map<String, List<Int?>> = emptyMap()) {
         private val buffer = ByteArray(65536)
-        private val usedOrigins = mutableSetOf<String>()
+        private val originsTree = originBranch(itemOrigins.keys)
         private val originAncestors = buildSet {
             for (path in itemOrigins.keys) {
-                require(path.startsWith('/') && !path.endsWith('/')) { "条目来源路径无效" }
                 add(path)
                 var end = path.lastIndexOf('/')
                 while (end >= 0) { add(path.substring(0, end)); end = path.lastIndexOf('/', end - 1) }
             }
         }
-        fun requireAllOriginsUsed() {
-            require(usedOrigins == itemOrigins.keys) { "部分条目来源没有对应的已建模列表，原记录已保留" }
+        fun validateOrigins(root: Node, descriptor: SerialDescriptor, before: JsonElement,
+                            validationAfter: JsonElement, encodedAfter: JsonElement) {
+            val validated = mutableSetOf<String>()
+            fun visit(node: Node?, type: SerialDescriptor, old: JsonElement?, next: JsonElement,
+                      encoded: JsonElement?, branch: OriginBranch, path: String) {
+                checkActive()
+                if (branch.owns) require(type.kind == StructureKind.LIST && next is JsonArray) { "来源证明必须对应计划中的声明列表" }
+                if (!branch.owns && branch.children.isEmpty()) return
+                when {
+                    next is JsonObject && type.kind in listOf(StructureKind.CLASS, StructureKind.OBJECT, StructureKind.MAP) -> {
+                        val fields = node?.members.orEmpty().filter { it.logical != null }.groupBy { it.logical }
+                        for ((key, child) in branch.children) {
+                            val matches = fields[key].orEmpty()
+                            require(matches.size <= 1) { "原字段来源不唯一，原记录已保留" }
+                            val value = next[key] ?: throw IllegalArgumentException("来源路径没有对应的计划字段")
+                            visit(matches.singleOrNull()?.value, declaredChild(type, key), (old as? JsonObject)?.get(key),
+                                value, (encoded as? JsonObject)?.get(key), child, path + "/" + pointer(key))
+                        }
+                    }
+                    next is JsonArray && type.kind == StructureKind.LIST -> {
+                        val previous = old as? JsonArray ?: JsonArray(emptyList())
+                        val actual = encoded as? JsonArray ?: next
+                        val indices = sourceIndices(node?.items.orEmpty(), type.getElementDescriptor(0), previous,
+                            actual, itemOrigins[path], checkActive, remappedItemIds[path])
+                        if (branch.owns) validated += path
+                        for ((key, child) in branch.children) {
+                            val index = arrayIndex(key, next.size)
+                            val source = indices[index]
+                            visit(source?.let { node?.items?.get(it) }, type.getElementDescriptor(0),
+                                source?.let { previous[it] }, next[index], (encoded as? JsonArray)?.get(index),
+                                child, "$path/$index")
+                        }
+                    }
+                    else -> throw IllegalArgumentException("来源路径没有对应的声明容器")
+                }
+            }
+            if (itemOrigins.isNotEmpty()) visit(root, descriptor, before, validationAfter, encodedAfter, originsTree, "")
+            require(validated == itemOrigins.keys) { "部分条目来源没有对应的已建模列表，原记录已保留" }
         }
         fun copy(start: Long, end: Long) {
             file.seek(start); var remaining = end - start
@@ -300,42 +488,6 @@ internal object PreservedEntityJson {
             json.encodeToStream(JsonElement.serializer(), value, output)
         }
 
-        // A new/default-omitted container has no original unowned spans. Consume
-        // explicit NEW origins through declared structure rather than silently
-        // bypassing the mapping when emitting a previously absent field.
-        private fun absentValue(descriptor: SerialDescriptor, after: JsonElement, path: String) {
-            val origins = itemOrigins[path]
-            if (origins != null) {
-                require(descriptor.kind == StructureKind.LIST && after is JsonArray &&
-                    origins.size == after.size && origins.all { it == null }) {
-                    "未落盘列表只能使用新建条目的来源，原记录已保留"
-                }
-                usedOrigins += path
-            }
-            if (path !in originAncestors) { literal(after); return }
-            when {
-                after is JsonObject && descriptor.kind in listOf(StructureKind.CLASS, StructureKind.OBJECT, StructureKind.MAP) -> {
-                    output.write('{'.code)
-                    after.entries.forEachIndexed { index, (key, value) ->
-                        if (index > 0) output.write(','.code)
-                        literal(JsonPrimitive(key)); output.write(':'.code)
-                        val child = if (descriptor.kind == StructureKind.MAP) descriptor.getElementDescriptor(1)
-                            else descriptor.getElementDescriptor(descriptor.getElementIndex(key))
-                        absentValue(child, value, path + "/" + pointer(key))
-                    }
-                    output.write('}'.code)
-                }
-                after is JsonArray && descriptor.kind == StructureKind.LIST -> {
-                    output.write('['.code)
-                    after.forEachIndexed { index, item ->
-                        if (index > 0) output.write(','.code)
-                        absentValue(descriptor.getElementDescriptor(0), item, "$path/$index")
-                    }
-                    output.write(']'.code)
-                }
-                else -> literal(after)
-            }
-        }
         fun value(node: Node, descriptor: SerialDescriptor, before: JsonElement?, after: JsonElement, path: String = "") {
             if (path !in originAncestors && before == after &&
                 (!materializeAbsentFields || (node.members == null && node.items == null))) {
@@ -358,106 +510,26 @@ internal object PreservedEntityJson {
                         value(member.value, requireNotNull(member.descriptor), oldValue, newValue, path + "/" + pointer(key))
                     }
                 }
-                for ((key, newValue) in after) if (key !in seen && (materializeAbsentFields ||
-                    before[key] != newValue || path + "/" + pointer(key) in originAncestors)) {
-                    comma(); literal(JsonPrimitive(key)); output.write(':'.code)
-                    val childPath = path + "/" + pointer(key)
-                    if (childPath in originAncestors) {
-                        val child = if (descriptor.kind == StructureKind.MAP) descriptor.getElementDescriptor(1)
-                            else descriptor.getElementDescriptor(descriptor.getElementIndex(key))
-                        absentValue(child, newValue, childPath)
-                    } else literal(newValue)
+                for ((key, newValue) in after) if (key !in seen && (materializeAbsentFields || before[key] != newValue)) {
+                    comma(); literal(JsonPrimitive(key)); output.write(':'.code); literal(newValue)
                 }
                 output.write('}'.code); return
             }
             if (node.items != null && before is JsonArray && after is JsonArray) {
                 require(node.items.size == before.size)
                 val itemDescriptor = descriptor.getElementDescriptor(0)
-                val remapping = remappedItemIds[path]
-                val origins = itemOrigins[path]
-                if (origins != null) {
-                    require(remapping == null && origins.size == after.size) { "条目来源数量或复制意图不一致" }
-                    val retained = origins.filterNotNull()
-                    require(retained.size == retained.distinct().size && retained.all { it in before.indices }) {
-                        "条目来源重复或越界，原记录已保留"
-                    }
-                    usedOrigins += path
-                    output.write('['.code)
-                    after.forEachIndexed { index, item ->
-                        if (index > 0) output.write(','.code)
-                        val from = origins[index]
-                        if (from == null) literal(item)
-                        else {
-                            val old = before[from]
-                            if (itemDescriptor.kind in listOf(StructureKind.CLASS, StructureKind.OBJECT) &&
-                                (0 until itemDescriptor.elementsCount).any { itemDescriptor.getElementName(it) == "id" }) {
-                                require((old as? JsonObject)?.get("id") == (item as? JsonObject)?.get("id")) {
-                                    "编辑条目不能借用其他身份的来源，原记录已保留"
-                                }
-                            }
-                            value(node.items[from], itemDescriptor, old, item, "$path/$index")
-                        }
-                    }
-                    output.write(']'.code)
-                    return
-                }
-                if (remapping != null) {
-                    require(remapping.size == before.size && before.size == after.size)
-                    output.write('['.code)
-                    after.forEachIndexed { index, item ->
-                        val old = before[index] as? JsonObject ?: error("复制来源条目缺少身份")
-                        val next = item as? JsonObject ?: error("复制目标条目缺少身份")
-                        val (from, to) = remapping[index]
-                        require(old["id"] == JsonPrimitive(from) && next["id"] == JsonPrimitive(to))
-                        require(old - "id" == next - "id") { "复制条目的映射证明与内容不符，原记录已保留" }
-                        if (index > 0) output.write(','.code)
-                        value(node.items[index], itemDescriptor, old, next, "$path/$index")
-                    }
-                    output.write(']'.code)
-                    return
-                }
-                val identifiable = itemDescriptor.kind in listOf(StructureKind.CLASS, StructureKind.OBJECT) &&
-                    (0 until itemDescriptor.elementsCount).any { itemDescriptor.getElementName(it) == "id" }
-                val byId = if (identifiable) before.indices.groupBy { (before[it] as? JsonObject)?.get("id") } else emptyMap()
-                val afterById = if (identifiable) after.groupBy { (it as? JsonObject)?.get("id") } else emptyMap()
-                // Equal modeled content cannot establish which duplicate item
-                // survived an edit/delete. Only an unchanged whole group has a
-                // stable positional correspondence without a source witness.
-                val unchangedDuplicateGroups = byId.filter { (id, indices) ->
-                    val survivors = afterById[id].orEmpty()
-                    if ((indices.size < 2 && survivors.size < 2) ||
-                        indices.none { node.items[it].hasUnknown() }) return@filter false
-                    require(survivors.isEmpty() || survivors == indices.map { before[it] }) {
-                        "重复身份条目的来源无法确认，原记录已保留"
-                    }
-                    survivors.isNotEmpty()
-                }
-                val duplicateOffsets = mutableMapOf<JsonElement?, Int>()
-                output.write('['.code); val used = mutableSetOf<Int>()
+                val indices = sourceIndices(node.items, itemDescriptor, before, after,
+                    itemOrigins[path], checkActive, remappedItemIds[path])
+                output.write('['.code)
                 after.forEachIndexed { index, item ->
                     if (index > 0) output.write(','.code)
-                    val id = (item as? JsonObject)?.get("id")
-                    val candidates = if (identifiable && id != null) byId[id].orEmpty() else before.indices.toList()
-                    val exact = candidates.filter { it !in used && before[it] == item }
-                    val duplicateGroup = unchangedDuplicateGroups[id]
-                    val match = if (duplicateGroup != null) {
-                        val offset = duplicateOffsets.getOrDefault(id, 0)
-                        duplicateOffsets[id] = offset + 1
-                        duplicateGroup[offset]
-                    } else if (identifiable && candidates.size == 1 && candidates.single() !in used)
-                        candidates.single() else exact.singleOrNull()
-                    if (match != null) {
-                        used += match; value(node.items[match], itemDescriptor, before[match], item, "$path/$index")
-                    } else {
-                        require(candidates.none { node.items[it].hasUnknown() }) {
-                            "无法证明条目与原扩展字段的归属，原记录已保留"
-                        }
-                        literal(item)
-                    }
+                    val source = indices[index]
+                    if (source == null) literal(item)
+                    else value(node.items[source], itemDescriptor, before[source], item, "$path/$index")
                 }
                 output.write(']'.code); return
             }
-            if (path in originAncestors) absentValue(descriptor, after, path) else literal(after)
+            literal(after)
         }
     }
 }
