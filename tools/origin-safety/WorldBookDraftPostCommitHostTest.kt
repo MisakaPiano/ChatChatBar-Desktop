@@ -9,6 +9,7 @@ import com.example.chatbar.ChatBarApp
 import com.example.chatbar.ui.worldbook.WorldBookEditViewModel
 import java.io.File
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.sync.Mutex
 import java.util.concurrent.ConcurrentHashMap
 import com.example.chatbar.data.local.JsonFileStorage
@@ -244,5 +245,49 @@ class WorldBookDraftPostCommitHostTest {
             assertArrayEquals(bytes,bookFile.readBytes());assertEquals(listOf("left","right"),owners(payload()))
             vm.viewModelScope.cancel();val reopened=editor();reopened.restoreDraft?.let{reopened.restoreDraft()};assertNull(reopened.entryModalState)
         }finally{if(held)real.unlock();mutexes["edit_drafts"]=real}
+    }
+    @Test fun cancelledOldRequestAfterRealPublicationRequeuesOnlyTheLatestFullSnapshot() {
+        seed();val bytes=bookFile.readBytes();val vm=editor()
+        val storage=app.worldBookRepository.javaClass.getDeclaredField("storage").apply{isAccessible=true}.get(app.worldBookRepository) as JsonFileStorage
+        val publications=java.util.concurrent.CopyOnWriteArrayList<String>()
+        val failures=java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+        val first=java.util.concurrent.atomic.AtomicBoolean(true)
+        val observer=CoroutineScope(Dispatchers.Unconfined+Job()).launch {
+            storage.observeAll("edit_drafts",com.example.chatbar.data.local.entity.EditorDraft.serializer()).collect { values ->
+                val saved=values.firstOrNull{it.id=="world_book_w"} ?: return@collect
+                val rawModal=saved.openModalState ?: return@collect
+                val text=json.parseToJsonElement(rawModal).jsonObject.getValue("content").jsonPrimitive.content
+                publications.add(text)
+                if(first.compareAndSet(true,false)) try {
+                    assertEquals("First published pending text",text)
+                    assertTrue(draftFile.exists())
+                    runBlocking(Dispatchers.Main.immediate) {
+                        assertNull("Actual storage notification must precede VM receipt confirmation",vm.draftSavedAt)
+                        vm.updateEntryDialog(vm.entryModalState!!.copy(content="First"))
+                    }
+                } catch(error:Throwable) {failures.add(error)}
+            }
+        }
+        try {
+            vm.openEntryDialog(0);vm.updateEntryDialog(vm.entryModalState!!.copy(content="First published pending text"))
+            val oldRequest=WorldBookEditViewModel::class.java.getDeclaredField("draftJob").apply{isAccessible=true}.get(vm) as Job
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(700))
+            drive{publications.isNotEmpty()||failures.isNotEmpty()}
+            drive{oldRequest.isCompleted||failures.isNotEmpty()}
+            assertTrue("Publication callback precondition failed: ${failures.firstOrNull()}",failures.isEmpty())
+            assertTrue("Latest edit must cancel the actual old debounce Job",oldRequest.isCancelled)
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(700))
+            drive{publications.size>=2||failures.isNotEmpty()}
+            drive{!vm.hasUnsavedDraftChanges||failures.isNotEmpty()}
+            assertTrue("Publication callback failed: ${failures.firstOrNull()}",failures.isEmpty())
+            assertEquals(listOf("First published pending text","First"),publications.toList())
+            val stored=json.parseToJsonElement(draftFile.readText()).jsonObject.getValue("openModalState").jsonPrimitive.content
+            assertEquals("First",json.parseToJsonElement(stored).jsonObject.getValue("content").jsonPrimitive.content)
+            assertArrayEquals(bytes,bookFile.readBytes());assertEquals(listOf("left","right"),owners(payload()))
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(1500))
+            assertEquals("The requeue must converge rather than publish in a busy loop",2,publications.size)
+            vm.viewModelScope.cancel();val reopened=editor();reopened.restoreDraft?.let{reopened.restoreDraft()}
+            assertEquals("First",reopened.entryModalState!!.content)
+        }finally{observer.cancel();runBlocking{observer.join()}}
     }
 }
