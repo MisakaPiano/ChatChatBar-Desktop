@@ -702,11 +702,12 @@ class WorldBookEditViewModel(
     private fun load() {
         viewModelScope.launch {
             try {
-            val draftRecord = draftRepository.getForTargetForEdit(EditorDraftType.WORLD_BOOK, activeWorldBookId)
+            val loadingId = activeWorldBookId
+            val draftRecord = draftRepository.getForTargetForEdit(EditorDraftType.WORLD_BOOK, loadingId)
             draftRecord?.let(draftSnapshots::rememberSource)
             val draft = draftRecord?.value
-            if (activeWorldBookId != null) {
-                val source = repository.getForEdit(activeWorldBookId)
+            if (loadingId != null) {
+                val source = repository.getForEdit(loadingId)
                 val book = source?.value
                 baseBook = book
                 baseUnownedHash = source?.unownedFingerprint
