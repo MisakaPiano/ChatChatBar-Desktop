@@ -1,0 +1,85 @@
+name: V7 ordinary native owner fresh workspace prerequisite
+on:
+  push:
+    branches: [codex/v7-native-owner-reopen-proof-20261210]
+permissions:
+  contents: read
+jobs:
+  fresh-owner-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-36 build-tools;36.0.0
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Exact source and production identity
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/native-owner-reopen-proof"
+          git fetch --no-tags --depth=1 origin 8b41253070b1a0a26cbafaad0fa11b4a319d3ad8
+          python - <<'PY'
+          import json,os,pathlib,subprocess
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])/'native-owner-reopen-proof'
+          base='8b41253070b1a0a26cbafaad0fa11b4a319d3ad8'
+          def git(*args):return subprocess.check_output(['git','--no-optional-locks',*args],text=True).strip()
+          source=git('rev-parse','HEAD')
+          changes=git('diff','--name-only',base,source).splitlines()
+          allowed={'app/sharedCore/src/test/kotlin/com/example/chatbar/domain/lanSync/LanSyncGroupNativeApplyOwnerTest.kt','.github/workflows/v7-native-owner-reopen.yml'}
+          paths=['app/app/src/main','app/sharedCore/src/main','app/desktopApp/src/main']
+          trees={p:dict(base=git('rev-parse',base+':'+p),candidate=git('rev-parse',source+':'+p)) for p in paths}
+          record=dict(base=base,source=source,baseTree=git('rev-parse',base+'^{tree}'),sourceTree=git('rev-parse',source+'^{tree}'),changes=changes,productionTrees=trees,gitStatus=git('status','--porcelain=v1'))
+          (root/'source.json').write_text(json.dumps(record,indent=2)+'\n',encoding='utf-8')
+          if set(changes)!=allowed or record['gitStatus'] or any(v['base']!=v['candidate'] for v in trees.values()):
+              raise SystemExit('ISOLATION_OR_EXACT_SOURCE_FAILED')
+          print(json.dumps(record))
+          PY
+      - name: Run only the ordinary fresh Workspace and owner case
+        shell: bash
+        env:
+          CCB_NATIVE_REOPEN_EVIDENCE_ROOT: ${{ runner.temp }}/native-owner-reopen-proof/case
+        run: |
+          set +e
+          (cd app && bash ./gradlew :sharedCore:test --tests 'com.example.chatbar.domain.lanSync.LanSyncGroupNativeApplyOwnerTest.newWorkspaceAndNativeOwnerRecoverAnAppliedWriteWithoutReplayingLaterEdits' '-Pkotlin.daemon.jvmargs=-Xmx3g' --no-daemon --max-workers=1 --no-parallel --no-build-cache --console=plain --stacktrace) > "$RUNNER_TEMP/native-owner-reopen-proof/console.log" 2>&1
+          TEST_EXIT=$?
+          export TEST_EXIT
+          set -e
+          tail -n 65 "$RUNNER_TEMP/native-owner-reopen-proof/console.log"
+          python - <<'PY'
+          import hashlib,json,os,pathlib,subprocess,xml.etree.ElementTree as ET
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])/'native-owner-reopen-proof'
+          files=list(pathlib.Path('app/sharedCore/build/test-results/test').glob('TEST-*.xml'))
+          cases=[c for f in files for c in ET.parse(f).getroot().iter('testcase')]
+          observed=[dict(classname=c.get('classname'),name=c.get('name'),failure=c.find('failure') is not None,error=c.find('error') is not None,skipped=c.find('skipped') is not None) for c in cases]
+          expected=('com.example.chatbar.domain.lanSync.LanSyncGroupNativeApplyOwnerTest','newWorkspaceAndNativeOwnerRecoverAnAppliedWriteWithoutReplayingLaterEdits')
+          synthetic=[]
+          for path in sorted((root/'case').rglob('*')):
+              if path.is_symlink():raise SystemExit('UNEXPECTED_SYNTHETIC_EVIDENCE_LINK')
+              if path.is_file():synthetic.append(dict(path=path.relative_to(root).as_posix(),bytes=path.stat().st_size,sha256=hashlib.sha256(path.read_bytes()).hexdigest()))
+          phases=root/'case/phases.jsonl'
+          phaseRows=[json.loads(s) for s in phases.read_text(encoding='utf-8').splitlines()] if phases.exists() else []
+          required=['BASELINE_APPLIED','DATA_APPLIED_CONTROL_RECEIPT_MISSING','FRESH_WORKSPACE_OWNER_RECOVERED','SECOND_RECONSTRUCTION_AND_HISTORICAL_RETRY_NO_REPLAY']
+          gitStatus=subprocess.check_output(['git','--no-optional-locks','status','--porcelain=v1'],text=True).strip()
+          value=dict(source=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),testExit=int(os.environ['TEST_EXIT']),executed=len(cases),cases=observed,phases=phaseRows,syntheticFiles=synthetic,gitStatus=gitStatus,scope='Exactly one ordinary signed character-card native apply receipt recovery, fresh Workspace+owner twice in one JVM; not Memory WAITING, OS process crash, device, actual network or final product acceptance')
+          (root/'result.json').write_text(json.dumps(value,indent=2)+'\n',encoding='utf-8')
+          print(json.dumps({k:v for k,v in value.items() if k!='syntheticFiles'}))
+          if value['testExit']!=0 or len(observed)!=1 or (observed[0]['classname'],observed[0]['name'])!=expected or any(observed[0][k] for k in ['failure','error','skipped']) or [r['phase'] for r in phaseRows]!=required or gitStatus:
+              raise SystemExit('ORDINARY_NATIVE_REOPEN_PREREQUISITE_NOT_PASSED_STOP_AND_RETAIN')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ordinary-native-reopen-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/native-owner-reopen-proof/
+            app/sharedCore/build/test-results/test/TEST-*.xml
+          if-no-files-found: error

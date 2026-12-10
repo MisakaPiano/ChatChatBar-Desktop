@@ -15,7 +15,7 @@ class LanSyncGroupNativeApplyOwnerTest {
     private class Node(val root: Path, observeJournal: (String, Int) -> Unit = { _, _ -> }) {
         val f = LanSyncGroupNativePlannerTest.Fixture(root, observeJournal)
         val control = Files.createDirectory(root.resolve("native-control"))
-        fun owner(observe: (String) -> Unit = {}) = LanSyncGroupNativeApplyOwner(control, f.workspace, f.source.ledger.trustAnchor,
+        fun owner(workspaceOwner: LanSyncWorkspace = f.workspace, observe: (String) -> Unit = {}) = LanSyncGroupNativeApplyOwner(control, workspaceOwner, f.source.ledger.trustAnchor,
             Base64.getEncoder().encodeToString(f.source.owner.certificate.encoded), LanSyncProjection(), { f.custody().ledger() }, f::view,
             { it.reversedArray() }, { it.reversedArray() }, observe)
         init { owner().initializeNewEnrollment() }
@@ -90,6 +90,145 @@ class LanSyncGroupNativeApplyOwnerTest {
         val preimage = f.workspace.recovery.list().single { it.targetBinding == lanSyncHash(kotlinx.serialization.json.JsonObject(plan.plan.snapshot.hashes().mapValues { row -> kotlinx.serialization.json.JsonPrimitive(row.value) })) }
         f.workspace.recovery.verify(preimage)
         assertTrue(f.workspace.recovery.snapshot(preimage).records.any { it.text("name") == "原角色" })
+    }
+
+    /** Same-JVM object reconstruction only; no Memory WAITING, process crash, device or network claim. */
+    @Test fun newWorkspaceAndNativeOwnerRecoverAnAppliedWriteWithoutReplayingLaterEdits() {
+        val retained = System.getenv("CCB_NATIVE_REOPEN_EVIDENCE_ROOT")?.let { value ->
+            val candidate = Path.of(value).toAbsolutePath().normalize()
+            val runner = Path.of(requireNotNull(System.getenv("RUNNER_TEMP"))).toRealPath()
+            require(candidate.fileName.toString() == "case" && candidate.parent.toRealPath() == runner.resolve("native-owner-reopen-proof"))
+            Files.createDirectory(candidate).toRealPath()
+        }
+        val root = retained ?: Files.createTempDirectory("synthetic-native-fresh-owner-").toRealPath()
+        var completed = false
+        try {
+            val n = Node(root); val f = n.f; val unit = "character_cards/a"
+            fun phase(name: String, state: LanSyncGroupNativeState? = null) {
+                val fields = linkedMapOf<String, kotlinx.serialization.json.JsonElement>(
+                    "phase" to kotlinx.serialization.json.JsonPrimitive(name))
+                state?.let {
+                    fields["completedSequence"] = kotlinx.serialization.json.JsonPrimitive(it.completedSequence)
+                    fields["pendingTransaction"] = it.pendingTransaction?.let { value -> kotlinx.serialization.json.JsonPrimitive(value) } ?: kotlinx.serialization.json.JsonNull
+                    fields["units"] = kotlinx.serialization.json.JsonObject(it.units.mapValues { (_, value) ->
+                        kotlinx.serialization.json.JsonObject(mapOf(
+                            "valueHash" to (value.valueHash?.let { hash -> kotlinx.serialization.json.JsonPrimitive(hash) } ?: kotlinx.serialization.json.JsonNull),
+                            "frontiers" to kotlinx.serialization.json.JsonArray(value.frontiers.map { ref ->
+                                lanSyncJson.encodeToJsonElement(SyncVersionRef.serializer(), ref)
+                            })))
+                    })
+                }
+                Files.writeString(root.resolve("phases.jsonl"), kotlinx.serialization.json.JsonObject(fields).toString() + "\n",
+                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND)
+            }
+            f.card("a", "原角色"); val first = f.publish(setOf(unit))
+            assertEquals(LanSyncGroupNativeApplyStatus.APPLIED, requireNotNull(n.owner().apply(n.plan())).status)
+            val baseline = n.owner().state()
+            assertEquals(1L, baseline.completedSequence); assertNull(baseline.pendingTransaction)
+            assertEquals(setOf(unit), baseline.units.keys)
+            assertEquals(setOf(first.reference()), baseline.units.getValue(unit).frontiers)
+            val card = f.target.resolve("entities/character_cards/a.json")
+            val original = Files.readAllBytes(card)
+            Files.write(root.resolve("observed-original-card.json"), original)
+            val origin = Files.readAllBytes(n.control.resolve("origin.protected"))
+            val firstReceipt = n.control.resolve("receipt-0000000000000000001.protected")
+            val firstReceiptBytes = Files.readAllBytes(firstReceipt)
+            phase("BASELINE_APPLIED", baseline)
+
+            f.card("a", "收到的新内容"); val next = f.publish(setOf(unit)); val plan = n.plan()
+            assertEquals(setOf(unit), plan.advances.keys)
+            assertEquals(setOf(next.reference()), plan.advances.getValue(unit).frontiers)
+            var injections = 0
+            val failure = assertFailsWith<IOException> { n.owner { point ->
+                if (point == "NATIVE_DATA_APPLIED") {
+                    injections++
+                    throw IOException("SYNTHETIC_FRESH_WORKSPACE_CONTROL_RECEIPT_LOSS")
+                }
+            }.apply(plan) }
+            assertEquals("SYNTHETIC_FRESH_WORKSPACE_CONTROL_RECEIPT_LOSS", failure.message)
+            assertEquals(1, injections)
+            val pending = n.owner().state()
+            assertEquals(baseline.completedSequence, pending.completedSequence)
+            assertEquals(plan.plan.transaction, pending.pendingTransaction)
+            assertEquals(baseline.units, pending.units)
+            assertTrue(f.workspace.verifiedApplied(plan.plan.transaction))
+            assertEquals("收到的新内容", n.readCard("a").name)
+            Files.write(root.resolve("observed-applied-card.json"), Files.readAllBytes(card))
+            val secondReceipt = n.control.resolve("receipt-0000000000000000002.protected")
+            assertFalse(Files.exists(secondReceipt))
+            phase("DATA_APPLIED_CONTROL_RECEIPT_MISSING", pending)
+
+            n.localCard("a", "随后本机合法编辑", updatedAt = 3)
+            val later = Files.readAllBytes(card)
+            Files.write(root.resolve("observed-later-card.json"), later)
+            val laterTime = Files.getLastModifiedTime(Files.setLastModifiedTime(card, FileTime.fromMillis(1_700_000_000_000)))
+            val nativeEvents = mutableListOf<String>()
+            val journalEvents = mutableListOf<String>()
+            fun reopenedWorkspace() = LanSyncWorkspace(f.target, f.state, { Path.of(it) }, observeJournal = { point, _ ->
+                journalEvents += point
+                check(point != "ENTRY") { "SYNTHETIC_RECOVERY_REPLAYED_A_NATIVE_ENTRY" }
+            })
+            fun reopenedOwner(workspace: LanSyncWorkspace) = n.owner(workspaceOwner = workspace, observe = { point ->
+                nativeEvents += point
+                check(point != "NATIVE_DATA_APPLIED") { "SYNTHETIC_RECOVERY_REAPPLIED_NATIVE_DATA" }
+            })
+
+            val freshWorkspace = reopenedWorkspace(); assertNotSame(f.workspace, freshWorkspace)
+            val freshOwner = reopenedOwner(freshWorkspace)
+            assertEquals(pending, freshOwner.state())
+            assertTrue(freshWorkspace.verifiedApplied(plan.plan.transaction))
+            assertFalse(Files.exists(secondReceipt))
+            val recovered = freshOwner.recover()
+            assertEquals(2L, recovered.completedSequence); assertNull(recovered.pendingTransaction)
+            assertEquals(setOf(unit), recovered.units.keys)
+            assertEquals(next.changes.getValue(unit).valueHash, recovered.units.getValue(unit).valueHash)
+            assertEquals(setOf(next.reference()), recovered.units.getValue(unit).frontiers)
+            assertEquals(1, nativeEvents.count { it == "NATIVE_CONTROL_RECEIPT_RETAINED" })
+            assertEquals(1, nativeEvents.count { it == "NATIVE_RECEIPT_RECOVERED" })
+            assertContentEquals(later, Files.readAllBytes(card)); assertEquals(laterTime, Files.getLastModifiedTime(card))
+            assertContentEquals(origin, Files.readAllBytes(n.control.resolve("origin.protected")))
+            assertContentEquals(firstReceiptBytes, Files.readAllBytes(firstReceipt))
+            val secondReceiptBytes = Files.readAllBytes(secondReceipt)
+            phase("FRESH_WORKSPACE_OWNER_RECOVERED", recovered)
+
+            val preimage = freshWorkspace.recovery.list().single { it.targetBinding == lanSyncHash(
+                kotlinx.serialization.json.JsonObject(plan.plan.snapshot.hashes().mapValues { row -> kotlinx.serialization.json.JsonPrimitive(row.value) })) }
+            freshWorkspace.recovery.verify(preimage)
+            assertEquals("原角色", freshWorkspace.recovery.snapshot(preimage).records.single { it.key == unit }.text("name"))
+            var originalFound = false
+            freshWorkspace.recovery.originals(preimage) { row, path ->
+                if (row.relative == "entities/character_cards/a.json") {
+                    assertContentEquals(original, Files.readAllBytes(path)); originalFound = true
+                }
+            }
+            assertTrue(originalFound)
+
+            val againWorkspace = reopenedWorkspace(); assertNotSame(freshWorkspace, againWorkspace)
+            val againOwner = reopenedOwner(againWorkspace); assertNotSame(freshOwner, againOwner)
+            assertEquals(recovered, againOwner.recover())
+            val receipt = requireNotNull(againOwner.apply(plan))
+            assertEquals(LanSyncGroupNativeApplyStatus.APPLIED, receipt.status)
+            assertEquals(plan.plan.transaction, receipt.transaction); assertEquals(setOf(unit), receipt.advancedUnits)
+            assertEquals(recovered, againOwner.recover())
+            assertEquals(1, nativeEvents.count { it == "NATIVE_CONTROL_RECEIPT_RETAINED" })
+            assertEquals(1, nativeEvents.count { it == "NATIVE_RECEIPT_RECOVERED" })
+            assertFalse("NATIVE_DATA_APPLIED" in nativeEvents); assertFalse("ENTRY" in journalEvents)
+            assertContentEquals(later, Files.readAllBytes(card)); assertEquals(laterTime, Files.getLastModifiedTime(card))
+            assertContentEquals(origin, Files.readAllBytes(n.control.resolve("origin.protected")))
+            assertContentEquals(firstReceiptBytes, Files.readAllBytes(firstReceipt))
+            assertContentEquals(secondReceiptBytes, Files.readAllBytes(secondReceipt))
+            assertEquals(2L, Files.newDirectoryStream(n.control, "receipt-*.protected").use { it.count().toLong() })
+            againWorkspace.recovery.verify(preimage)
+            Files.write(root.resolve("native-events.txt"), nativeEvents)
+            Files.write(root.resolve("journal-events.txt"), journalEvents)
+            phase("SECOND_RECONSTRUCTION_AND_HISTORICAL_RETRY_NO_REPLAY", againOwner.state())
+            completed = true
+        } finally {
+            if (retained == null && completed) {
+                check(root.startsWith(Path.of(System.getProperty("java.io.tmpdir")).toRealPath()))
+                check(root.toFile().deleteRecursively())
+            } else println("NATIVE_REOPEN_SYNTHETIC_EVIDENCE_ROOT=$root")
+        }
     }
 
     @Test fun anIntentWithoutAuthorizedNativeWritesIsRetainedAsNotAppliedAndRequiresAFreshPlan() = withNode { n ->
