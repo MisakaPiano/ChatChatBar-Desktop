@@ -1,4 +1,4 @@
-name: R07 committed repository projections and origin preservation controls
+name: Declared backup identity authority controls
 on:
   push:
     branches: [validation/android-raw-origin-safety-20261210]
@@ -13,14 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: pr26-nav3-offset17-barrier-before1
-            source: 641ce48f74ced3091ee453c3a5df989a6f9d74dd
-            prepare: prepare-restoration-ui.py
-            filters: --tests com.example.chatbar.validation.ChatSearchRestorationHostUiTest.actualHomeNav3RestoreKeepsANonzeroReaderOffset
-          - label: pr26-nav3-offset17-barrier-fixed1
-            source: 80128e46f3a024cfbe781ec3d2fa95e78229b754
-            prepare: prepare-restoration-ui.py
-            filters: --tests com.example.chatbar.validation.ChatSearchRestorationHostUiTest.actualHomeNav3RestoreKeepsANonzeroReaderOffset
+          - label: r02-baseline-six
+            source: 1848abb7596cc1cfd31010334b8b274da0859d13
+            prepare: prepare-declared-identity.py
+            filters: --tests com.example.chatbar.domain.backup.BackupDeclaredIdentityEntryHostTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -59,7 +55,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pr26-${{ matrix.label }}-original
+          name: r02-${{ matrix.label }}-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/test-results/testDebugUnitTest/
