@@ -46,10 +46,21 @@ class WorldBookRepository(private val storage: JsonFileStorage) {
     internal suspend fun getForEdit(id: String) = storage.loadEntityForEdit(
         ENTITY_TYPE, id, WorldBook.serializer()) { it.id }
 
-    internal suspend fun saveWithItemOrigins(book: WorldBook, origins: com.example.chatbar.data.local.EntityItemOrigins) {
-        storage.saveEntityPreservingRepresentation(ENTITY_TYPE, book.id,
+    internal suspend fun saveWithItemOrigins(book: WorldBook, origins: com.example.chatbar.data.local.EntityItemOrigins) =
+        saveForEditor(book, origins)
+
+    /** The source receipt is computed from the staged bytes under the write lock.
+     * A tracked editor must not adopt some later writer's file as its own save. */
+    internal suspend fun saveForEditor(book: WorldBook,
+        origins: com.example.chatbar.data.local.EntityItemOrigins? = null
+    ): com.example.chatbar.data.local.EntityEditRecord<WorldBook> {
+        val saved = storage.saveEntityPreservingRepresentation(ENTITY_TYPE, book.id,
             book.copy(updatedAt = System.currentTimeMillis()), WorldBook.serializer(), origins, projection::published) { it.id }
-        refreshCache()
+        // All regular repository mutations synchronously maintain this projection.
+        // First use still loads the rest of the collection; a warm tracked save
+        // returns its exact commit receipt without a second full-library read.
+        if (!initialized) initialize()
+        return saved
     }
 
     /** Explicit replacement/recovery is separate from editing an existing representation. */

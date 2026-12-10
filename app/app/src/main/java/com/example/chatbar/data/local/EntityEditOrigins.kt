@@ -4,7 +4,9 @@ package com.example.chatbar.data.local
 internal data class EntityEditSource(
     val entityType: String,
     val id: String,
-    val rawSha256: String
+    val rawSha256: String,
+    /** Null is a whole entity; a declared editor payload is rooted in its draft record. */
+    val payloadField: String? = null
 )
 
 internal data class EntityEditRecord<T>(val value: T, val source: EntityEditSource)

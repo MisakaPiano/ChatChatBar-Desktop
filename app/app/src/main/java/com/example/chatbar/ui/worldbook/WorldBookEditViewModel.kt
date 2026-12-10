@@ -116,6 +116,7 @@ class WorldBookEditViewModel(
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val draftSessionId = routeDraftId.ifBlank { UUID.randomUUID().toString() }
     private var baseBook: WorldBook? = null
+    private val entryOrigins = com.example.chatbar.domain.draft.WorldBookEditorOrigins()
     private val draftSnapshots = com.example.chatbar.domain.draft.EditorDraftSnapshots()
     private var loadedDraft: EditorDraft?
         get() = draftSnapshots.current
@@ -558,6 +559,7 @@ class WorldBookEditViewModel(
         val state = _createAiState.value
         if (state.selectedIds.isEmpty()) return
         val merged = WorldBookAiService.applyCreatedEntries(entries.toList(), state.candidates, state.selectedIds)
+        entryOrigins.appendedToSize(merged.size)
         entries.clear()
         entries.addAll(merged)
         _createAiState.value = WorldBookCreateUiState()
@@ -568,6 +570,7 @@ class WorldBookEditViewModel(
         val state = _fillAiState.value
         if (state.selectedIds.isEmpty()) return
         val merged = WorldBookAiService.applyFilledContents(entries.toList(), state.candidates, state.selectedIds)
+        check(merged.size == entries.size)
         entries.clear()
         entries.addAll(merged)
         _fillAiState.value = WorldBookFillUiState()
@@ -670,12 +673,14 @@ class WorldBookEditViewModel(
 
     private fun load() {
         viewModelScope.launch {
+            try {
             val draft = draftRepository.getForTarget(EditorDraftType.WORLD_BOOK, worldBookId)
             if (worldBookId != null) {
-                val book = repository.getById(worldBookId)
+                val source = repository.getForEdit(worldBookId)
+                val book = source?.value
                 baseBook = book
                 if (book != null) {
-                    applyBook(book)
+                    applyBook(book, checkNotNull(source).source)
                 } else {
                     sourceDeleted = draft != null
                 }
@@ -700,6 +705,11 @@ class WorldBookEditViewModel(
                 }
             }
             draftReady = true
+            } catch (error: CancellationException) { throw error
+            } catch (error: Exception) {
+                draftError = "读取世界书来源失败，原件未修改：${error.message}"
+                draftReady = false
+            }
         }
     }
 
@@ -742,12 +752,13 @@ class WorldBookEditViewModel(
             try {
                 draftJob?.cancelAndJoin()
                 draftJob = null
-                val savedBook = worldBookId?.let { repository.getById(it) }
+                val savedSource = worldBookId?.let { repository.getForEdit(it) }
+                val savedBook = savedSource?.value
                 draftWrites.withLock { draftSnapshots.remove(draftRepository, restoreDraft ?: ignoredDraft) }
                 ignoredDraft = null
                 // Reopening this book can reuse the editor instance in the same process.
                 baseBook = savedBook
-                applyBook(savedBook)
+                applyBook(savedBook, savedSource?.source)
                 draftSavedAt = null
                 saveConflict = false
                 sourceDeleted = false
@@ -819,9 +830,12 @@ class WorldBookEditViewModel(
             )
             try {
                 withContext(NonCancellable) {
-                    repository.save(book)
-                    _worldBook.value = book
-                    baseBook = book
+                    val captured = entryOrigins.snapshot(book.entries.size)
+                    val saved = repository.saveForEditor(book,
+                        captured.origins.takeIf { targetId != null })
+                    check(entryOrigins.adoptPublished(saved.source, captured)) { "文件已保存但编辑来源已切换，请重新打开" }
+                    _worldBook.value = saved.value
+                    baseBook = saved.value
                     hasLocalChanges = false
                     hasUnsavedDraftChanges = false
                     draftError = try {
@@ -846,6 +860,7 @@ class WorldBookEditViewModel(
 
     fun addEntry(entry: WorldBookEntry) {
         entries.add(entry)
+        entryOrigins.appended()
         scheduleDraftSave()
     }
 
@@ -859,6 +874,7 @@ class WorldBookEditViewModel(
         val result = CharacterSectionImportPolicy.importIntoWorldBook(
             entries.toList(), selected, source.usesUnifiedCharacterInfo
         )
+        entryOrigins.appendedToSize(result.entries.size)
         entries.clear()
         entries.addAll(result.entries)
         scheduleDraftSave()
@@ -872,9 +888,11 @@ class WorldBookEditViewModel(
     ) {
         viewModelScope.launch {
             val result = runCatching {
-                val source = characterRepository.getById(sourceCardId) ?: error("原角色卡已不存在")
-                val cleared = CharacterSectionImportPolicy.clearWorldBookImportedSections(source, characterIds)
-                characterRepository.update(cleared)
+                val source = characterRepository.getForEdit(sourceCardId) ?: error("原角色卡已不存在")
+                val cleared = CharacterSectionImportPolicy.clearWorldBookImportedSections(source.value, characterIds)
+                characterRepository.saveWithItemOrigins(cleared.copy(updatedAt = System.currentTimeMillis()),
+                    com.example.chatbar.data.local.EntityItemOrigins(source.source,
+                        mapOf("/characters" to source.value.characters.indices.map { it })))
                 _availableCharacterCards.value = characterRepository.getAll().filter { card ->
                     card.editMode == CharacterEditMode.STRUCTURED && card.characters.any { it.name.isNotBlank() }
                 }
@@ -893,6 +911,7 @@ class WorldBookEditViewModel(
     fun deleteEntry(index: Int) {
         if (index in entries.indices) {
             entries.removeAt(index)
+            entryOrigins.removed(index)
             scheduleDraftSave()
         }
     }
@@ -1014,7 +1033,7 @@ class WorldBookEditViewModel(
         )
     }
 
-    private fun applyBook(savedBook: WorldBook?) {
+    private fun applyBook(savedBook: WorldBook?, source: com.example.chatbar.data.local.EntityEditSource? = null) {
         val book = savedBook ?: WorldBook.create(name = "").copy(scanDepth = 10)
         _worldBook.value = savedBook
         name = book.name
@@ -1026,6 +1045,7 @@ class WorldBookEditViewModel(
         matchWholeWords = book.matchWholeWords
         entries.clear()
         entries.addAll(book.entries)
+        entryOrigins.reset(source, book.entries.size)
     }
 
     private fun refreshChangeState() {

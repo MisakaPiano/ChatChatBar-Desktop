@@ -105,6 +105,35 @@ internal object PreservedEntityJson {
         }
     }
 
+    /** Substitute one declared field with an already rendered representation.
+     * Both inputs are parsed, opaque values remain bounded file copies, and the
+     * caller still validates the complete staged DTO before atomic publication. */
+    fun replaceField(source: File, field: String, descriptor: SerialDescriptor,
+                     replacement: File, output: OutputStream, json: Json,
+                     checkActive: () -> Unit = {}) {
+        checkActive()
+        val root = Parser(source, json, checkActive).use { it.root(descriptor) }
+        val matches = requireNotNull(root.members).filter { it.logical == field }
+        require(matches.size == 1) { "待替换字段不是唯一的已声明字段，原件未修改" }
+        val member = matches.single()
+        Parser(replacement, json, checkActive).use { it.root(requireNotNull(member.descriptor)) }
+        RandomAccessFile(source, "r").use { file ->
+            val renderer = Renderer(file, output, json, checkActive)
+            renderer.copy(0, member.value.start)
+            val buffer = ByteArray(65536)
+            replacement.inputStream().buffered().use { input ->
+                while (true) {
+                    checkActive()
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    output.write(buffer, 0, count)
+                }
+            }
+            renderer.copy(member.value.end, file.length())
+        }
+        checkActive()
+    }
+
     private data class Field(val logical: String, val descriptor: SerialDescriptor)
     private data class Member(val name: String?, val logical: String?, val keyStart: Long,
                               val keyEnd: Long, val descriptor: SerialDescriptor?, val value: Node)
