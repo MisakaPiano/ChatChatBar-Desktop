@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: r07-after-raw5
+          - label: r07-before-target3
             source: 2d85347664e1fe8e18cdf7447a46e815d2d0e017
             prepare: prepare-r07-entry.py
-            filters: --tests com.example.chatbar.data.repository.R07WorldBookRawLifecycleHostTest
+            filters: --tests com.example.chatbar.data.repository.R07DraftTargetIdentityHostTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
