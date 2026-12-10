@@ -68,7 +68,7 @@ class BackupStudioProjectionAdmissionTest {
     private fun exportAndValidate(name: String, raw: JsonObject): JsonObject = runBlocking {
         val root = temporary.newFolder()
         val noBackup = temporary.newFolder()
-        val context = object : ContextWrapper(RuntimeEnvironment.getApplication<Application>()) {
+        val context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
             override fun getFilesDir(): File = root
             override fun getNoBackupFilesDir(): File = noBackup
         }

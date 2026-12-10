@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: studio-projection-successor45
-            source: 5e970aecb62a56df90a0acb72750817778fb6f89
+          - label: studio-projection-baseline-design4
+            source: 1848abb7596cc1cfd31010334b8b274da0859d13
             prepare: prepare-studio-projection.py
-            filters: --tests com.example.chatbar.domain.backup.BackupStudioProjectionTest --tests com.example.chatbar.domain.backup.BackupStudioProjectionAdmissionTest --tests com.example.chatbar.domain.backup.BackupExportSelectionTest --tests com.example.chatbar.domain.backup.BackupJsonStreamTest
+            filters: --tests com.example.chatbar.domain.backup.BackupStudioProjectionTest.designCurrentLongSettingNamesRemainOpaque --tests com.example.chatbar.domain.backup.BackupStudioProjectionTest.designConversationLongSettingNamesRemainOpaque --tests com.example.chatbar.domain.backup.BackupStudioProjectionTest.designCurrentSameLengthUnrelatedTextStillExports --tests com.example.chatbar.domain.backup.BackupStudioProjectionTest.designConversationSameLengthUnrelatedTextStillExports
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
