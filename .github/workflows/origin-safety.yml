@@ -1,4 +1,4 @@
-name: R07 complete-operation snapshots and new-container origins
+name: R07 origin validation emission and non-ID ownership counters
 on:
   push:
     branches: [validation/android-raw-origin-safety-20261210]
@@ -14,7 +14,7 @@ jobs:
         include:
           - label: fixed
             source: a79d678c9527a8b60a101b5e4905d69ec4a298bd
-            filters: --tests com.example.chatbar.domain.card.RepeatedWorldBookItemOriginTest --tests com.example.chatbar.domain.card.RepeatedCharacterItemOriginTest --tests com.example.chatbar.data.local.PreservedEntityJsonTest --tests com.example.chatbar.data.repository.RepositoryRawSaveIntentTest --tests com.example.chatbar.domain.card.WorldBookDuplicateRawTest --tests com.example.chatbar.domain.card.WorldBookCopyPublicationTest --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest
+            filters: --tests com.example.chatbar.data.local.EntityItemOriginWitnessTest.aNewParentInsideAnExistingArrayValidatesItsNestedNewItemOrigins --tests com.example.chatbar.data.local.EntityItemOriginWitnessTest.clearingAnEncodeDefaultNeverArrayAcceptsAnEmptyProofWithoutRecreatingTheField --tests com.example.chatbar.data.local.EntityItemOriginWitnessTest.valueEqualityCannotProveTheOwnerOfANonIdRenameItemEither --tests com.example.chatbar.data.local.EntityItemOriginWitnessTest.explicitNestedOriginsPreserveAnEditedNonIdItemAndItsActualOwner
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -43,7 +43,7 @@ jobs:
         working-directory: app
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest ${{ matrix.filters }} --tests com.example.chatbar.data.local.EntityItemOriginWitnessTest --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+          ./gradlew :app:testDebugUnitTest ${{ matrix.filters }} --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
       - name: Preserve actual source and originals even on failure
         if: always()
         run: |
@@ -53,7 +53,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: origin-witness-common-fixed-original
+          name: origin-witness-render-counter-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/test-results/testDebugUnitTest/

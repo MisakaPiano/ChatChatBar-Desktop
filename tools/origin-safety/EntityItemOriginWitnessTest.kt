@@ -40,6 +40,26 @@ class EntityItemOriginWitnessTest {
         fun noStage() = assertTrue(file.parentFile!!.listFiles().orEmpty().none { it.name.endsWith(".tmp") })
     }
 
+    private inner class TaskFixture {
+        val root = temp.newFolder()
+        val storage = JsonFileStorage(object : ContextWrapper(null) { override fun getFilesDir() = root })
+        val cards = CharacterRepository(storage)
+        val file = File(root, "entities/character_cards/c.json").apply {
+            parentFile!!.mkdirs()
+            writeText("""{"id":"c","name":"C","greeting":"Synthetic greeting","createdAt":1,"updatedAt":1,
+              "futureRoot":{"number":2e+05},"characters":[{"id":"p","name":"C","future":{"owner":"person"}}],
+              "pendingSpeakerRenameTasks":[{"id":"t","characterCardId":"c","expectedCardUpdatedAt":1,"createdAt":1,
+                "futureTask":{"owner":"task-original"},"renames":[
+                  {"characterId":"p","oldName":"A","newName":"B","future":{"owner":"left"}},
+                  {"characterId":"p","oldName":"B","newName":"C","future":{"owner":"right"}}]}]}""")
+        }
+        suspend fun source() = cards.getForEdit("c")!!
+        fun rawTasks() = storage.json.parseToJsonElement(file.readText()).jsonObject.getValue("pendingSpeakerRenameTasks").jsonArray
+        fun renameOwners() = rawTasks().first().jsonObject.getValue("renames").jsonArray.map {
+            it.jsonObject["future"]?.jsonObject?.get("owner")?.jsonPrimitive?.content
+        }
+    }
+
     @Test fun identicalFinalDtosRetainDifferentActualOwnersFromTheSuppliedSourceOperations(): Unit = runBlocking {
         for (retainedIndex in listOf(0, 1)) {
             val f = Fixture(); val source = f.source()
@@ -221,6 +241,57 @@ class EntityItemOriginWitnessTest {
         assertEquals(listOf(task), cards.getForEdit("c")!!.value.pendingSpeakerRenameTasks)
         assertEquals(listOf("left"), f.owners(file, "characters"))
         assertTrue(file.readText().contains("\"number\":2e+05"))
+    }
+
+    @Test fun aNewParentInsideAnExistingArrayValidatesItsNestedNewItemOrigins(): Unit = runBlocking {
+        val f = TaskFixture(); val source = f.source()
+        val originalTask = source.value.pendingSpeakerRenameTasks.single()
+        val nextTask = originalTask.copy(id = "new-task", expectedCardUpdatedAt = 2, createdAt = 2,
+            renames = listOf(com.example.chatbar.data.local.entity.SpeakerTagRename("p", "C", "D")))
+        val planned = source.value.copy(updatedAt = 2,
+            characters = listOf(source.value.characters.single().copy(name = "D")),
+            pendingSpeakerRenameTasks = listOf(originalTask, nextTask))
+        f.cards.saveWithItemOrigins(planned, EntityItemOrigins(source.source, mapOf(
+            "/characters" to listOf(0), "/pendingSpeakerRenameTasks" to listOf(0, null),
+            "/pendingSpeakerRenameTasks/1/renames" to listOf(null)
+        )))
+        assertEquals(listOf("t", "new-task"), f.source().value.pendingSpeakerRenameTasks.map { it.id })
+        assertEquals(listOf("left", "right"), f.renameOwners())
+        assertNull(f.rawTasks()[1].jsonObject["futureTask"])
+        assertTrue(f.file.readText().contains("\"number\":2e+05"))
+    }
+
+    @Test fun clearingAnEncodeDefaultNeverArrayAcceptsAnEmptyProofWithoutRecreatingTheField(): Unit = runBlocking {
+        val f = TaskFixture(); val source = f.source()
+        val planned = source.value.copy(updatedAt = 2, pendingSpeakerRenameTasks = emptyList())
+        f.cards.saveWithItemOrigins(planned, EntityItemOrigins(source.source,
+            mapOf("/pendingSpeakerRenameTasks" to emptyList())))
+        assertTrue(f.source().value.pendingSpeakerRenameTasks.isEmpty())
+        val raw = f.storage.json.parseToJsonElement(f.file.readText()).jsonObject
+        assertFalse(raw.containsKey("pendingSpeakerRenameTasks"))
+        assertEquals("person", raw.getValue("characters").jsonArray.single().jsonObject.getValue("future").jsonObject.getValue("owner").jsonPrimitive.content)
+        assertTrue(f.file.readText().contains("\"number\":2e+05"))
+    }
+
+    @Test fun valueEqualityCannotProveTheOwnerOfANonIdRenameItemEither(): Unit = runBlocking {
+        val f = TaskFixture(); val source = f.source(); val original = f.file.readBytes()
+        val task = source.value.pendingSpeakerRenameTasks.single()
+        val edited = task.renames.first().copy(oldName = "B", newName = "C")
+        val planned = source.value.copy(pendingSpeakerRenameTasks = listOf(task.copy(renames = listOf(edited))))
+        val failure = runCatching { f.cards.save(planned) }.exceptionOrNull()
+        assertTrue("Without an item witness, equal rename values cannot prove ownership: actual=${f.renameOwners()}", failure is IOException)
+        assertArrayEquals(original, f.file.readBytes())
+    }
+
+    @Test fun explicitNestedOriginsPreserveAnEditedNonIdItemAndItsActualOwner(): Unit = runBlocking {
+        val f = TaskFixture(); val source = f.source(); val task = source.value.pendingSpeakerRenameTasks.single()
+        val edited = task.renames.first().copy(oldName = "B", newName = "C")
+        val planned = source.value.copy(pendingSpeakerRenameTasks = listOf(task.copy(renames = listOf(edited))))
+        f.cards.saveWithItemOrigins(planned, EntityItemOrigins(source.source, mapOf(
+            "/pendingSpeakerRenameTasks" to listOf(0), "/pendingSpeakerRenameTasks/0/renames" to listOf(0)
+        )))
+        assertEquals(listOf("left"), f.renameOwners())
+        assertEquals(listOf(edited), f.source().value.pendingSpeakerRenameTasks.single().renames)
     }
 
     @Test fun characterPersonEditsUseTheSameVersionBoundMechanism(): Unit = runBlocking {
