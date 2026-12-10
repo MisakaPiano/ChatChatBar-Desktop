@@ -13,8 +13,8 @@ jobs:
       matrix:
         include:
           - label: fixed
-            source: a8f3de0a579e2d003e9365c8caf46f8e47b16391
-            filters: --tests com.example.chatbar.data.repository.WorldBookEditorBoundaryHostTest --tests com.example.chatbar.data.repository.WorldBookEditorOriginHostTest.editingFirstThenDeletingSecondKeepsItsOwnOpaqueDataThroughActualSave --tests com.example.chatbar.data.repository.WorldBookEditorOriginHostTest.normalUniqueEntryEditingStillSavesAndKeepsUnrelatedRootData --tests com.example.chatbar.data.repository.WorldBookImportedSourceWitnessHostTest --tests com.example.chatbar.data.repository.WorldBookImportArrayBoundaryHostTest
+            source: 1cca103dda8707e4d09d1a55b001abaaac880031
+            filters: --tests com.example.chatbar.data.repository.WorldBookRawDraftHostTest --tests com.example.chatbar.data.repository.WorldBookDraftLifecycleHostTest --tests com.example.chatbar.data.repository.EditorDraftRepresentationRepositoryTest --tests com.example.chatbar.data.repository.WorldBookEditorOriginHostTest.editingFirstThenDeletingSecondKeepsItsOwnOpaqueDataThroughActualSave --tests com.example.chatbar.data.repository.WorldBookEditorOriginHostTest.normalUniqueEntryEditingStillSavesAndKeepsUnrelatedRootData --tests com.example.chatbar.data.repository.WorldBookEditorBoundaryHostTest --tests com.example.chatbar.data.repository.WorldBookImportedSourceWitnessHostTest --tests com.example.chatbar.data.repository.WorldBookImportArrayBoundaryHostTest --tests com.example.chatbar.data.repository.WorldBookImportUnifiedHostTest --tests com.example.chatbar.data.repository.WorldBookPayloadAuthorityTest --tests com.example.chatbar.data.repository.WorldBookPayloadCredentialsTest --tests com.example.chatbar.data.repository.WorldBookPayloadFreezeTest --tests com.example.chatbar.data.repository.RepositoryPublicationCancellationTest --tests com.example.chatbar.data.repository.RepositoryMutationCancellationTest.cancellationWhileQueuedBeforeWritingLeavesFilesAndWarmCacheIntact --tests com.example.chatbar.domain.card.WorldBookCopyPublicationTest.actualDuplicateKeepsSeparatePayloadsWithDuplicateSourceEntryIds --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.extractedBookAndEntryKeepRawFieldsAndKnownExtensions
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -53,7 +53,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: import-array-normal-fixed-original
+          name: draft-raw-fixed-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/test-results/testDebugUnitTest/

@@ -139,7 +139,7 @@ class WorldBookEditorBoundaryHostTest {
             override suspend fun lock(owner:Any?) {
                 attempts.incrementAndGet()
                 val frames=Thread.currentThread().stackTrace.map{it.className+"."+it.methodName}
-                if(!queued.isCompleted&&frames.any{it.contains("saveEntityPreservingRepresentation")}) {
+                if(!queued.isCompleted&&frames.any{it.contains("saveEntityPreservingRepresentation")||it.contains("saveFromEditorRepresentation")}) {
                     check(real.tryLock());held=true;actualWriteFrames=frames
                     queued.complete(Unit)
                 }
@@ -150,7 +150,7 @@ class WorldBookEditorBoundaryHostTest {
         try {
             vm.name="Should not publish";vm.save(onSuccess={success=true})
             drive{queued.isCompleted};assertTrue(held)
-            assertTrue(actualWriteFrames.any{it.contains("saveEntityPreservingRepresentation")})
+            assertTrue(actualWriteFrames.any{it.contains("saveEntityPreservingRepresentation")||it.contains("saveFromEditorRepresentation")})
             println("ACTUAL_WRITE_LOCK="+actualWriteFrames.joinToString(" | "))
             assertArrayEquals(before,bookFile.readBytes())
             vm.viewModelScope.cancel();real.unlock();held=false

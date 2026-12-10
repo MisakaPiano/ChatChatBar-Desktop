@@ -111,13 +111,16 @@ class WorldBookImportedSourceWitnessHostTest {
             EntityItemOrigins(source.source,mapOf("/characters" to listOf(1,0))))}
         val swapped=json.parseToJsonElement(file.readText()).jsonObject.getValue("characters").jsonArray.map{it.jsonObject}
         assertEquals(listOf("right","left"),swapped.map{it.getValue("futurePerson").jsonObject.getValue("owner").jsonPrimitive.content})
-        val before=file.readBytes();val result=clear(vm)
-        if(result.isFailure)assertArrayEquals(before,file.readBytes())
-        else {
-            val after=json.parseToJsonElement(file.readText()).jsonObject.getValue("characters").jsonArray.map{it.jsonObject}
-            assertEquals("Unimported right owner must retain its text","Imported appearance",after[0].getValue("appearance").jsonPrimitive.content)
-            assertEquals("",after[1]["appearance"]?.jsonPrimitive?.content.orEmpty())
-        }
+        val result=clear(vm)
+        assertTrue("A uniquely witnessed legitimate reorder must remain clearable: $result",result.isSuccess)
+        val root=json.parseToJsonElement(file.readText()).jsonObject
+        val after=root.getValue("characters").jsonArray.map{it.jsonObject}
+        assertEquals(listOf("right","left"),after.map{it.getValue("futurePerson").jsonObject.getValue("owner").jsonPrimitive.content})
+        assertEquals("Unimported right owner must retain its text","Imported appearance",after[0].getValue("appearance").jsonPrimitive.content)
+        assertEquals("",after[1]["appearance"]?.jsonPrimitive?.content.orEmpty())
+        assertTrue(after.all{it.getValue("profile").jsonPrimitive.content=="Retained summary"})
+        assertNotNull(root["futureRoot"])
+        assertTrue(file.readText().contains("\"raw\":2e+05"))
     }
     @Test fun unchangedSameDtoDuplicatesClearOnlyTheActuallyImportedLeftOwner() {
         val (vm,file)=imported();assertTrue(clear(vm).isSuccess)
