@@ -12,8 +12,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: editor-cancel-exact-lock-old
-            source: 64b906b609331529d82fb4c29672f339f87931fb
+          - label: editor-cancel-exact-lock-fixed
+            source: ca2baf45efbedace584e7a3fffb7e92944f3a061
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
