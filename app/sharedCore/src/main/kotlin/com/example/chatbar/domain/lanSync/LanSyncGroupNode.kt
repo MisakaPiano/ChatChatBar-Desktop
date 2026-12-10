@@ -430,7 +430,7 @@ class LanSyncGroupNode(private val root: Path, private val workspace: LanSyncWor
                 require(retainedIndexCost <= workspace.metadataBudget.maximumIndexCost) { "SYNC_METADATA_INDEX_BUDGET" }
             }
         }
-        val plan = exclusive { workspace.captureGroup(identity.fingerprint, projection).use {
+        val plan = exclusive(readOnlyImageValidation = true) { workspace.captureGroup(identity.fingerprint, projection).use {
             val known = it.snapshot.units().keys + state.units.keys + history.admittedVersions().flatMap { version -> version.changes.keys } + pendingResolutions
             LanSyncGroupNativePlanner.prepare(it, view, state.units, dependencies, evidence,
                 freshLocalRevisions() + (pendingRestorations.keys + pendingResolutions).filter { unit -> unit in known },
@@ -685,9 +685,12 @@ class LanSyncGroupNode(private val root: Path, private val workspace: LanSyncWor
         }
         platform.reload(previousSessions + sessions)
     }
-    private suspend fun <T> exclusive(work: suspend () -> T): T {
+    private suspend fun <T> exclusive(readOnlyImageValidation: Boolean = false, work: suspend () -> T): T {
         var answer: () -> T = { error("SYNC_GROUP_NODE_NATIVE_GATE_NOT_ENTERED") }
-        platform.exclusive { withContext(NonCancellable) { val value = work(); answer = { value } } }
+        val validationCaller = if (readOnlyImageValidation) kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job] else null
+        platform.exclusive { withContext(NonCancellable + LanSyncImageValidationCancellation.context(validationCaller)) {
+            val value = work(); answer = { value }
+        } }
         return answer()
     }
     private suspend fun <T> serialized(work: suspend () -> T): T = withContext(Dispatchers.IO) { operation.withLock { work() } }

@@ -60,6 +60,22 @@ class LanSyncGroupDependenciesTest {
             }
     }
 
+    @Test fun localCodecAccessFailureIsNotInvalidAuthenticatedContentAndCanRetry() = withRoot { root ->
+        val f = Fixture(root)
+        f.prepared.operations.values.forEach { f.source.outbox.upload(it, f.source.backend) }
+        val (view, metadata) = f.received(); val unit = f.prepared.unit.payload.unit
+        val failure = LanSyncCodecAccessFailure("SYNC_IMAGE_CODEC_INPUT_IO")
+        assertSame(failure, assertFailsWith<LanSyncCodecAccessFailure> {
+            f.service { _, _, _ -> throw failure }.inspect(view, metadata, unit)
+        })
+        val image = f.prepared.unit.dependencies.single()
+        val retained = requireNotNull(f.workspace.resourceStore.completed(image.sha256, image.length))
+        assertContentEquals(LanSyncPreviewSample.image(), Files.readAllBytes(retained))
+        val ready = f.service { _, path, _ -> LanSyncRasterPolicy.checkPng(path, false) }.inspect(view, metadata, unit)
+        assertEquals(LanSyncGroupDependencyStage.UNIT_CONTENT_AVAILABLE, ready.stage)
+        assertNotNull(ready.available)
+    }
+
     @Test fun missingImageWaitsThenVerifiedUnitAppliesAndReopensWithoutRedownloadingCachedContent() = withRoot { root ->
         val f = Fixture(root); val source = f.source
         source.outbox.upload(f.prepared.operations.getValue(f.prepared.unit.plaintext.sha256), source.backend)

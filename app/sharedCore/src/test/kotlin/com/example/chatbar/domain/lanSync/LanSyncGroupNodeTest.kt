@@ -29,6 +29,7 @@ import javax.net.ssl.SSLSocket
 import javax.imageio.ImageIO
 import javax.imageio.ImageWriteParam
 import javax.imageio.IIOImage
+import kotlinx.coroutines.async
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -126,6 +127,38 @@ class LanSyncGroupNodeTest {
     private fun withGroup(work: suspend (Group) -> Unit) = runBlocking {
         val root = Files.createTempDirectory("synthetic-native-group-nodes-").toRealPath()
         try { work(Group(root)) } finally { check(root.toFile().deleteRecursively()) }
+    }
+
+    @Test fun nativeImageValidationObservesCallerCancellationAndReleasesNativeGate() = withGroup { group ->
+        val end = group.End(0); val node = end.enroll()
+        val image = Files.write(Files.createDirectories(end.data.resolve("images")).resolve("photo.png"), LanSyncPreviewSample.image())
+        val storage = JsonFileStorage(end.data)
+        storage.saveEntity("chat_sessions", "s", ChatSession("s", "card", "Synthetic", createdAt=1, updatedAt=1), ChatSession.serializer())
+        storage.saveEntity("chat_messages", "s_m", ChatMessage("m", "s", MessageRole.USER, "Retained text", images=listOf(image.toString()), createdAt=2, updatedAt=2), ChatMessage.serializer())
+        val original = retainedFiles(end.data)
+        val entered = CountDownLatch(1)
+        val observed = java.util.concurrent.atomic.AtomicBoolean(false)
+        end.resourceValidator = { _, _, _ ->
+            entered.countDown()
+            val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+            try {
+                while (System.nanoTime() < until) {
+                    LanSyncImageValidationCancellation.checkActive()
+                    Thread.sleep(5)
+                }
+                error("SYNTHETIC_CALLER_CANCELLATION_NOT_OBSERVED")
+            } catch (failure: CancellationException) { observed.set(true); throw failure }
+        }
+        kotlinx.coroutines.coroutineScope {
+            val inspection = async(kotlinx.coroutines.Dispatchers.Default) { node.inspect() }
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            inspection.cancel()
+            kotlinx.coroutines.withTimeout(5000) { inspection.join() }
+        }
+        assertTrue(observed.get()); assertFalse(end.gated)
+        assertRetainedFiles(original, end.data)
+        end.resourceValidator = { _, _, _ -> }
+        node.inspect()
     }
 
     private fun retainedFiles(root: Path): Map<String, ByteArray> = Files.walk(root).use { paths ->

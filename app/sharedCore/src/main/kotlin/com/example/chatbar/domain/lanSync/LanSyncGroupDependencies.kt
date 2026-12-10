@@ -142,6 +142,7 @@ class LanSyncGroupDependencies(private val group: SyncStoreId, private val backe
         }
     }
     private fun failed(failure: Exception): LanSyncGroupDependencyResult {
+        if (failure is LanSyncCodecAccessFailure) throw failure
         if (failure is CancellationException || failure is InterruptedException ||
             failure is InterruptedIOException && failure !is SocketTimeoutException) throw failure
         if (Thread.currentThread().isInterrupted) throw InterruptedIOException("SYNC_GROUP_DEPENDENCY_INTERRUPTED")

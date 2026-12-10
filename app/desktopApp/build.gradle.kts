@@ -204,6 +204,27 @@ tasks.named("processResources") {
     dependsOn(writeDesktopBuildIdentity)
 }
 
+// Explicit cloud-only candidate resource build; default builds retain the old refusal.
+val avifWorkerBuild = providers.gradleProperty("ccbAvifWorkerBuild").orNull.also {
+    require(it == null || it == "true" || it == "false")
+} == "true"
+if (avifWorkerBuild) {
+    val mainResources = layout.buildDirectory.dir("generated/avifResources")
+    val testResources = layout.buildDirectory.dir("generated/avifTestResources")
+    val buildAvifWorker = tasks.register<Exec>("buildAvifWorker") {
+        inputs.dir(rootProject.file("../tools/lan-sync/avif-worker"))
+        outputs.dir(mainResources); outputs.dir(testResources)
+        commandLine("python", rootProject.file("../tools/lan-sync/avif-worker/build_worker.py").absolutePath,
+            "--build-root", layout.buildDirectory.dir("nativeAvif").get().asFile.absolutePath,
+            "--resources", mainResources.get().asFile.absolutePath,
+            "--test-resources", testResources.get().asFile.absolutePath)
+    }
+    sourceSets.main.get().resources.srcDir(mainResources)
+    sourceSets.test.get().resources.srcDir(testResources)
+    tasks.named("processResources") { dependsOn(buildAvifWorker) }
+    tasks.named("processTestResources") { dependsOn(buildAvifWorker) }
+}
+
 abstract class DesktopChildClasspathArguments : CommandLineArgumentProvider {
     @get:Classpath abstract val runtimeClasspath: ConfigurableFileCollection
 

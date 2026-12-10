@@ -1,0 +1,67 @@
+name: V7 Windows AVIF bounded validation worker
+on:
+  push:
+    branches: [codex/v7-avif-worker-20261210]
+permissions:
+  contents: read
+jobs:
+  receiver-worker:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Enable long paths
+        run: git config --global core.longpaths true
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-36 build-tools;36.0.0
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Native worker and receiver entry only
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/avif-worker-proof" | Out-Null
+          git rev-parse HEAD | Set-Content "$env:RUNNER_TEMP/avif-worker-proof/source.txt"
+          Push-Location app
+          .\gradlew.bat :desktopApp:test --tests 'com.example.chatbar.desktop.DesktopAvifReceptionWorkerTest' '-PccbAvifWorkerBuild=true' '-Pkotlin.daemon.jvmargs=-Xmx4g' --no-daemon --max-workers=1 --no-parallel --no-build-cache --console=plain --stacktrace 2>&1 | Tee-Object "$env:RUNNER_TEMP/avif-worker-proof/desktop.log"
+          $env:DESKTOP_EXIT = "$LASTEXITCODE"
+          .\gradlew.bat :sharedCore:test --tests 'com.example.chatbar.domain.lanSync.LanSyncGroupDependenciesTest.localCodecAccessFailureIsNotInvalidAuthenticatedContentAndCanRetry' --tests 'com.example.chatbar.domain.lanSync.LanSyncGroupNodeTest.nativeImageValidationObservesCallerCancellationAndReleasesNativeGate' '-Pkotlin.daemon.jvmargs=-Xmx4g' --no-daemon --max-workers=1 --no-parallel --no-build-cache --console=plain --stacktrace 2>&1 | Tee-Object "$env:RUNNER_TEMP/avif-worker-proof/dependency.log"
+          $env:SHARED_EXIT = "$LASTEXITCODE"
+          Pop-Location
+          @'
+          import json,os,pathlib,subprocess,xml.etree.ElementTree as ET
+          out=pathlib.Path(os.environ['RUNNER_TEMP'])/'avif-worker-proof'
+          results=[]
+          for directory,classname,count in [('app/desktopApp/build/test-results/test','com.example.chatbar.desktop.DesktopAvifReceptionWorkerTest',7),('app/sharedCore/build/test-results/test','shared',2)]:
+            files=list(pathlib.Path(directory).glob('TEST-*.xml'))
+            if not files:raise RuntimeError('No actual JUnit: '+classname)
+            cases=[c for f in files for c in ET.parse(f).getroot().iter('testcase')]
+            if len(cases)!=count or any((c.attrib['classname']!=classname if classname!='shared' else c.attrib['classname'] not in {'com.example.chatbar.domain.lanSync.LanSyncGroupDependenciesTest','com.example.chatbar.domain.lanSync.LanSyncGroupNodeTest'}) or any(c.find(t) is not None for t in ['failure','error','skipped']) for c in cases):raise RuntimeError('Actual test counts/failure: '+classname)
+            results.append(dict(classname=classname,executed=len(cases),failures=0,errors=0,skipped=0,methods=[c.attrib['name'] for c in cases]))
+          if os.environ['DESKTOP_EXIT']!='0' or os.environ['SHARED_EXIT']!='0':raise RuntimeError('Gradle failed')
+          if subprocess.check_output(['git','status','--porcelain'],text=True).strip():raise RuntimeError('Dirty candidate')
+          value=dict(source=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),results=results,scope='Windows bounded decode and actual sync resource reception only; no consumer full-chain/package/LAN acceptance')
+          (out/'result.json').write_text(json.dumps(value,indent=2),encoding='utf-8')
+          print(json.dumps(value))
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: avif-worker-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/avif-worker-proof/
+            app/desktopApp/build/test-results/test/TEST-*.xml
+            app/sharedCore/build/test-results/test/TEST-*.xml
+            app/desktopApp/build/nativeAvif/NATIVE_BUILD.json
+            app/desktopApp/build/nativeAvif/*probe*.log
+            app/desktopApp/build/generated/avifResources/
+            app/desktopApp/build/generated/avifTestResources/
+          if-no-files-found: error

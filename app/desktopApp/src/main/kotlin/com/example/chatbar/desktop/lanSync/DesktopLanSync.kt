@@ -263,6 +263,11 @@ internal object DesktopLanSyncStartup {
 
 internal fun validateDesktopLanSyncResource(kind: String, path: Path, record: LanSyncRecord) {
     if (kind == "images") {
+        if (DesktopAvifWorker.recognizes(path)) {
+            LanSyncRasterPolicy.checkPng(path, LanSyncPostProcess.record(record) != null)
+            DesktopAvifWorker.validate(path, LanSyncRasterPolicy.maximumPixels(record))
+            return
+        }
         if (LanSyncPostProcess.record(record) == null && LanSyncHeifStill.inspect(path) != null) return
         try { DesktopLanSyncRaster.decode(path, record, 256, renderOrientation = false).flush() }
         catch (failure: javax.imageio.IIOException) {

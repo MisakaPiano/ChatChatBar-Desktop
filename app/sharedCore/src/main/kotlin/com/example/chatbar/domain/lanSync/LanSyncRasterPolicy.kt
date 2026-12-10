@@ -10,6 +10,10 @@ import java.nio.file.Path
 import java.util.zip.CRC32
 
 class LanSyncLocalImageUnsupported : IllegalArgumentException("SYNC_GROUP_LOCAL_RESOURCE_BLOCKED")
+/** A local codec/input execution failure is not evidence of invalid signed content. */
+class LanSyncCodecAccessFailure(code: String, cause: Throwable? = null) : java.io.IOException(code, cause) {
+    init { require(code.matches(Regex("SYNC_IMAGE_CODEC_[A-Z_]{1,64}"))) }
+}
 sealed class LanSyncImageContentFailure(message: String, cause: Throwable? = null) : IllegalArgumentException(message, cause)
 class LanSyncInvalidImage(cause: Throwable? = null) : LanSyncImageContentFailure("SYNC_IMAGE_INVALID", cause)
 class LanSyncImageFormatUnsupported(code: String) : LanSyncImageContentFailure(code)
