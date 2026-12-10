@@ -16,7 +16,7 @@ jobs:
           - label: old
             source: aecbe799906e4ead520ea1361e1a30ea1c6bf0d3
             prepare: prepare-origin-witness.py
-            filters: --tests com.example.chatbar.domain.card.SpeakerMigrationInputBoundaryTest
+            filters: --tests com.example.chatbar.domain.card.SpeakerMigrationInputBoundaryTest.aLaterInputReadFailureDoesNotPublishTheAlreadyDecodedNewerHealthyRow
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -55,7 +55,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: bootstrap-input-boundary-fixed-original
+          name: bootstrap-input-partial-order-corrected-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/test-results/testDebugUnitTest/

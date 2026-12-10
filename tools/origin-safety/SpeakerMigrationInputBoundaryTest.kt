@@ -65,22 +65,26 @@ class SpeakerMigrationInputBoundaryTest {
     @Test fun aLaterInputReadFailureDoesNotPublishTheAlreadyDecodedNewerHealthyRow():Unit=runBlocking {
         val f=Fixture();f.cards.initialize();val warm=f.cards.getAll()
         val cached=f.storage.observeAll("character_cards",CharacterCard.serializer()).first()
-        val newer=raw("healthy",false,30).replace("Synthetic healthy","New physical title")
-        f.healthy.writeText(newer);val blocked=f.blocked.readBytes()
-        val order=f.folder.listFiles{v->v.extension=="json"}!!.map{it.name}
-        assertTrue("Controlled host enumeration must reach the healthy row before the failing row",order.indexOf("healthy.json")<order.indexOf("blocked.json"))
-        f.deny(f.blocked) {
-            assertThrows(IOException::class.java){f.blocked.inputStream().use{it.read()}}
+        // File.listFiles has no promised filename order. Use the actual first
+        // readable input and actual last denied input without replacing storage.
+        val ordered=f.folder.listFiles{v->v.extension=="json"}!!.toList();assertEquals(2,ordered.size)
+        val healthy=ordered.first();val blocked=ordered.last()
+        val value=f.storage.json.decodeFromString(CharacterCard.serializer(),healthy.readText())
+        val newer=healthy.readText().replace("\"name\":\"Synthetic ${value.id}\"","\"name\":\"New physical title\"")
+        healthy.writeText(newer);val blockedText=blocked.readText();val blockedBytes=blocked.readBytes()
+        assertEquals(ordered.map{it.name},f.folder.listFiles{v->v.extension=="json"}!!.map{it.name})
+        f.deny(blocked) {
+            assertThrows(IOException::class.java){blocked.inputStream().use{it.read()}}
             val error=assertThrows(IOException::class.java){runBlocking{CharacterSpeakerMigration(f.storage,f.cards).run()}}
-            assertTrue(generateSequence<Throwable>(error){it.cause}.any{it.message.orEmpty().contains("blocked.json")})
+            assertTrue(generateSequence<Throwable>(error){it.cause}.any{it.message.orEmpty().contains(blocked.name)})
             assertEquals(warm,f.cards.cachedCharacters)
             assertEquals(cached,runBlocking{f.storage.observeAll("character_cards",CharacterCard.serializer()).first()})
-            assertEquals(prior,f.state.readText());assertEquals(newer,f.healthy.readText())
+            assertEquals(prior,f.state.readText());assertEquals(newer,healthy.readText())
         }
-        assertArrayEquals(blocked,f.blocked.readBytes())
+        assertArrayEquals(blockedBytes,blocked.readBytes())
         CharacterSpeakerMigration(f.storage,f.cards).run()
-        assertEquals(newer,f.healthy.readText());assertEquals(normalized(raw("blocked",true,10)),f.blocked.readText())
-        assertEquals("New physical title",f.cards.getAll().first{it.id=="healthy"}.name)
+        assertEquals(normalized(newer),healthy.readText());assertEquals(normalized(blockedText),blocked.readText())
+        assertEquals("New physical title",f.cards.getAll().first{it.id==value.id}.name)
     }
     @Test fun aCommittedFirstCardSurvivesFollowingRefreshFailureAndRetryContinues():Unit=runBlocking {
         val f=Fixture(true);f.cards.initialize();assertEquals(listOf("healthy","blocked"),f.cards.getAll().map{it.id})
