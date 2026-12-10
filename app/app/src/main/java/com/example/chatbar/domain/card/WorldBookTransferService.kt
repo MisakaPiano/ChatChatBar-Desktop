@@ -102,7 +102,7 @@ class WorldBookTransferService(
             createdAt = existing.createdAt,
             updatedAt = System.currentTimeMillis()
         )
-        repo.save(updated)
+        repo.replace(updated)
         return updated
     }
 

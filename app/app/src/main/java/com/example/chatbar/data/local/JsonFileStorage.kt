@@ -329,7 +329,10 @@ class JsonFileStorage(private val context: Context) {
     }
 
     @OptIn(ExperimentalSerializationApi::class)
-    private fun <T : Any> writeJsonFile(file: File, entity: T, serializer: KSerializer<T>) {
+    private fun <T : Any> writeJsonFile(
+        file: File, entity: T, serializer: KSerializer<T>, representationFrom: T? = null,
+        itemOrigins: EntityItemOrigins? = null, checkActive: () -> Unit = {}
+    ) {
         // Android's backup rules exclude the settings file and its interrupted writes.
         val stagingDir = if (file.name == "app_settings.json" && file.parentFile?.name == ENTITIES_DIR) {
             File(file.parentFile, ".app-settings-staging").also { it.mkdirs() }
@@ -337,9 +340,18 @@ class JsonFileStorage(private val context: Context) {
         val tempFile = File(stagingDir, ".${file.name}.${UUID.randomUUID()}.tmp")
         try {
             tempFile.outputStream().buffered().use { output ->
-                json.encodeToStream(serializer, entity, output)
+                if (representationFrom == null) json.encodeToStream(serializer, entity, output)
+                else PreservedEntityJson.rewriteWithRemappedItemIds(file, output, representationFrom,
+                    entity, serializer, json, emptyMap(), materializeAbsentFields = true,
+                    itemOrigins = itemOrigins, checkActive = checkActive)
             }
+            if (representationFrom != null) {
+                val staged = tempFile.inputStream().buffered().use { json.decodeFromStream(serializer, it) }
+                if (staged != entity) throw IOException("扩展字段保全后的已建模数据不一致，原记录未修改")
+            }
+            checkActive()
             SaveSlotRestoreJournal.captureEntityChange(file)
+            checkActive()
             try {
                 Files.move(
                     tempFile.toPath(),
@@ -384,6 +396,64 @@ class JsonFileStorage(private val context: Context) {
             // 更新缓存
             val flow = getCacheFlow<T>(entityType)
             flow.value = flow.value + (id to entity)
+        }
+    }
+
+    /** An edit of this existing identity, never an import/recovery replacement. */
+    @OptIn(ExperimentalSerializationApi::class)
+    internal suspend fun <T : Any> saveEntityPreservingRepresentation(
+        entityType: String, id: String, entity: T, serializer: KSerializer<T>,
+        itemOrigins: EntityItemOrigins? = null, identityOf: (T) -> String
+    ) = withContext(Dispatchers.IO) {
+        val caller = currentCoroutineContext()
+        caller.ensureActive()
+        val origins = itemOrigins?.snapshot()
+        // Freeze mutable caller-owned lists on IO, before waiting for the type lock.
+        val planned = try {
+            json.decodeFromJsonElement(serializer, json.encodeToJsonElement(serializer, entity)).also {
+                if (it != entity) throw IOException("编辑计划无法完整冻结，未修改文件")
+            }
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            throw IOException("无法冻结编辑计划及其来源，未修改文件", error)
+        }
+        mutateEntities(entityType, changedIds = { setOf(id) }) {
+            caller.ensureActive()
+            require(identityOf(planned) == id)
+            val file = entityFile(entityType, id)
+            val current = try { decodeStoredJson(file, serializer) }
+            catch (_: NoSuchFileException) { null }
+            catch (error: Exception) {
+                if (error is CancellationException) throw error
+                throw IOException("无法读取待编辑的原记录，未修改文件；明确覆盖请使用替换入口", error)
+            }
+            if (current != null && identityOf(current) != id) throw IOException("原记录身份与待编辑对象不一致，未修改文件")
+            if (origins != null && (current == null || origins.source.entityType != entityType || origins.source.id != id))
+                throw IOException("编辑来源不存在或不属于当前记录，未修改文件")
+            try {
+                writeJsonFile(file, planned, serializer, current, origins) { caller.ensureActive() }
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                if (error is IOException) throw error
+                throw IOException("无法安全保留原记录扩展字段，未修改文件", error)
+            }
+            val flow = getCacheFlow<T>(entityType)
+            flow.value = flow.value + (id to planned)
+        }
+    }
+
+    internal suspend fun <T : Any> loadEntityForEdit(
+        entityType: String, id: String, serializer: KSerializer<T>, identityOf: (T) -> String
+    ): EntityEditRecord<T>? = mutexFor(entityType).withStorageAccess {
+        withContext(Dispatchers.IO) {
+            val caller = currentCoroutineContext()
+            val file = entityFile(entityType, id)
+            try {
+                val value = decodeStoredJson(file, serializer)
+                if (identityOf(value) != id) throw IOException("编辑来源身份不一致")
+                EntityEditRecord(value, EntityEditSource(entityType, id,
+                    PreservedEntityJson.rawHash(file) { caller.ensureActive() }))
+            } catch (_: NoSuchFileException) { null }
         }
     }
 

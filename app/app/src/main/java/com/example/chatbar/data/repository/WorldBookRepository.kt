@@ -38,7 +38,22 @@ class WorldBookRepository(private val storage: JsonFileStorage) {
     }
 
     suspend fun save(book: WorldBook) {
+        storage.saveEntityPreservingRepresentation(ENTITY_TYPE, book.id, book.copy(updatedAt = System.currentTimeMillis()), WorldBook.serializer()) { it.id }
+        refreshCache()
+    }
+
+    /** Explicit imported replacement does not inherit the previous representation. */
+    suspend fun replace(book: WorldBook) {
         storage.saveEntity(ENTITY_TYPE, book.id, book.copy(updatedAt = System.currentTimeMillis()), WorldBook.serializer())
+        refreshCache()
+    }
+
+    internal suspend fun getForEdit(id: String) = storage.loadEntityForEdit(
+        ENTITY_TYPE, id, WorldBook.serializer()) { it.id }
+
+    internal suspend fun saveWithItemOrigins(book: WorldBook, origins: com.example.chatbar.data.local.EntityItemOrigins) {
+        storage.saveEntityPreservingRepresentation(ENTITY_TYPE, book.id, book.copy(updatedAt = System.currentTimeMillis()),
+            WorldBook.serializer(), origins) { it.id }
         refreshCache()
     }
 

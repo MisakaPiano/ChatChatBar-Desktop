@@ -43,13 +43,28 @@ class CharacterRepository(private val storage: JsonFileStorage) {
     }
 
     suspend fun save(card: CharacterCard) {
-        storage.saveEntity(ENTITY_TYPE, card.id, card, CharacterCard.serializer())
+        storage.saveEntityPreservingRepresentation(ENTITY_TYPE, card.id, card, CharacterCard.serializer()) { it.id }
         refreshCache()
     }
 
     suspend fun update(card: CharacterCard) {
         val updated = card.copy(updatedAt = System.currentTimeMillis())
         save(updated)
+    }
+
+    /** Explicit imported replacement does not inherit the previous representation. */
+    suspend fun replace(card: CharacterCard) {
+        storage.saveEntity(ENTITY_TYPE, card.id, card, CharacterCard.serializer())
+        refreshCache()
+    }
+
+    internal suspend fun getForEdit(id: String) = storage.loadEntityForEdit(
+        ENTITY_TYPE, id, CharacterCard.serializer()) { it.id }
+
+    internal suspend fun saveWithItemOrigins(card: CharacterCard, origins: com.example.chatbar.data.local.EntityItemOrigins) {
+        storage.saveEntityPreservingRepresentation(ENTITY_TYPE, card.id, card,
+            CharacterCard.serializer(), origins) { it.id }
+        refreshCache()
     }
 
     suspend fun delete(id: String) {
