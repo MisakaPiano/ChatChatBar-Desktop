@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: r02-adjacent-six-before
+          - label: r02-adjacent-seven-before-corrected
             source: 1848abb7596cc1cfd31010334b8b274da0859d13
             prepare: prepare-declared-identity.py
-            filters: --tests com.example.chatbar.domain.backup.BackupDeclaredIdentityEntryHostTest.unknownNestedReferenceStringsAndMapKeysRemainAuthored --tests com.example.chatbar.domain.backup.BackupDeclaredIdentityEntryHostTest.unknownWorldBookCharactersCannotRebindRealCardPeople --tests com.example.chatbar.domain.backup.BackupDeclaredIdentityEntryHostTest.dottedUnknownPlayerPathCannotSuppressTheDeclaredBinding --tests com.example.chatbar.domain.backup.BackupDeclaredIdentityEntryHostTest.nestedUnknownCoverageSourceCannotRewriteTheRealUnit --tests com.example.chatbar.domain.backup.BackupDeclaredIdentityEntryHostTest.nestedUnknownCoverageTextCannotAddARealUnit --tests com.example.chatbar.domain.backup.BackupDeclaredIdentityEntryHostTest.unknownNodesCannotBecomeMemoryProofNodes
+            filters: --tests com.example.chatbar.domain.backup.BackupDeclaredIdentityEntryHostTest.unknownNestedReferenceStringsAndMapKeysRemainAuthored --tests com.example.chatbar.domain.backup.BackupDeclaredIdentityEntryHostTest.unknownWorldBookCharactersCannotRebindRealCardPeople --tests com.example.chatbar.domain.backup.BackupDeclaredIdentityEntryHostTest.dottedUnknownPlayerPathCannotSuppressTheDeclaredBinding --tests com.example.chatbar.domain.backup.BackupDeclaredIdentityEntryHostTest.nestedUnknownCoverageSourceCannotRewriteTheRealUnit --tests com.example.chatbar.domain.backup.BackupDeclaredIdentityEntryHostTest.nestedUnknownCoverageTextCannotAddARealUnit --tests com.example.chatbar.domain.backup.BackupDeclaredIdentityEntryHostTest.unknownNodesCannotBecomeMemoryProofNodes --tests com.example.chatbar.domain.backup.BackupDeclaredIdentityEntryHostTest.packagedPlayerReferencesAgreeWithTheRestoredHeaderAndCard
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key

@@ -7,6 +7,9 @@ import com.example.chatbar.data.local.entity.*
 import com.example.chatbar.data.repository.ChatRepository
 import com.example.chatbar.domain.memory.MemoryHashes
 import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.*
@@ -91,12 +94,42 @@ class BackupDeclaredIdentityEntryHostTest {
         assertEquals(unknown, raw["playerAvatar.character"])
         val copied = known.decodeFromJsonElement<PlayerSetting>(raw)
         val owner = backupJson.decodeFromString<CharacterCard>(File(local, "entities/character_cards").listFiles()!!.single().readText())
-        assertEquals(PlayerCharacterReference(owner.id, owner.characters.single().id), copied.playerAvatar.character)
-        assertNotEquals(reference, copied.playerAvatar.character)
+        assertEquals(PlayerCharacterReference(owner.id, owner.characters.single().id), copied.playerAvatar?.character)
+        assertNotEquals(reference, copied.playerAvatar?.character)
     }
     @Test fun nestedUnknownCoverageSourceCannotRewriteTheRealUnit() = memoryUnknown("sourceId")
     @Test fun nestedUnknownCoverageTextCannotAddARealUnit() = memoryUnknown("text")
     @Test fun unknownNodesCannotBecomeMemoryProofNodes() = memoryUnknown("nodes")
+    @Test fun packagedPlayerReferencesAgreeWithTheRestoredHeaderAndCard() = runBlocking {
+        val source = temporary.newFolder(); val local = temporary.newFolder(); card(source); session(source)
+        val reference = PlayerCharacterReference("card", "person")
+        val avatar = PlayerAvatar(PlayerAvatarSource.CHARACTER, character = reference)
+        val profile = PlayerImageProfile(character = reference, positivePrompt = "synthetic_blue_eyes")
+        val slot = SaveSlot(schemaVersion = 8, id = "slot", sessionId = "session", name = "Synthetic", createdAt = 1,
+            playerAvatar = avatar, playerImageProfile = profile,
+            packageRef = SaveSlotPackageRef("slot.cbsave", messageCount = 1))
+        val message = ChatMessage("message", "session", MessageRole.USER, "synthetic", createdAt = 1, updatedAt = 2)
+        val packageFile = File(source, "save_slot_packages/slot.cbsave").also { it.parentFile!!.mkdirs() }
+        ZipOutputStream(packageFile.outputStream()).use { zip ->
+            fun put(name: String, text: String) { zip.putNextEntry(ZipEntry(name)); zip.write(text.toByteArray()); zip.closeEntry() }
+            put("manifest.json", backupJson.encodeToString(slot))
+            put("messages.jsonl", backupJson.encodeToString(message) + "\n")
+        }
+        write(source, "entities/save_slots/slot.json", backupJson.encodeToString(slot.copy(packageRef = slot.packageRef!!.copy(byteLength = packageFile.length()))))
+        restore(local, source, selectedSession(), AppBackupRestoreMode.ADD_COPIES)
+        val card = known.decodeFromString<CharacterCard>(File(local, "entities/character_cards").listFiles()!!.single().readText())
+        val header = known.decodeFromString<SaveSlot>(File(local, "entities/save_slots").listFiles()!!.single().readText())
+        val manifest = ZipFile(File(local, "save_slot_packages/" + header.packageRef!!.fileName)).use { zip ->
+            known.decodeFromString<SaveSlot>(zip.getInputStream(zip.getEntry("manifest.json")).bufferedReader().use { it.readText() })
+        }
+        val expected = PlayerCharacterReference(card.id, card.characters.single().id)
+        assertEquals("header binding", expected, header.playerAvatar?.character)
+        assertEquals("package avatar binding", expected, manifest.playerAvatar?.character)
+        assertEquals("package image binding", expected, manifest.playerImageProfile?.character)
+        assertEquals(header.playerAvatar, manifest.playerAvatar)
+        assertEquals(header.playerImageProfile, manifest.playerImageProfile)
+        assertEquals("synthetic_blue_eyes", manifest.playerImageProfile?.positivePrompt)
+    }
 
     private fun memoryUnknown(kind: String) = runBlocking {
         val source = temporary.newFolder(); val local = temporary.newFolder(); card(source); session(source)
