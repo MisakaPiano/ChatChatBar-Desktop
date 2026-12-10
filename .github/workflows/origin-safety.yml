@@ -1,4 +1,4 @@
-name: R07 ordinary save intent and raw preservation
+name: R07 real editor save entry boundaries
 on:
   push:
     branches: [validation/android-raw-origin-safety-20261210]
@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: ordinary-save-callers7
+          - label: r07-before-raw5
             source: 3989af35329af1ddfd9badfd4e56052188b26e47
-            prepare: prepare-r07-ordinary-save.py
-            filters: --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.ordinary* --tests com.example.chatbar.data.repository.RepositoryRawSaveIntentTest
+            prepare: prepare-r07-entry.py
+            filters: --tests com.example.chatbar.data.repository.R07WorldBookRawLifecycleHostTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
