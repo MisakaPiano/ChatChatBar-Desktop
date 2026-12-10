@@ -13,7 +13,7 @@ jobs:
       matrix:
         include:
           - label: fixed
-            source: 64b906b609331529d82fb4c29672f339f87931fb
+            source: 5ba5249cc8a90e24a29d37b1a49793a01733cc06
             filters: --tests com.example.chatbar.data.repository.WorldBookImportedSourceWitnessHostTest --tests com.example.chatbar.data.repository.WorldBookPayloadFreezeTest --tests com.example.chatbar.data.repository.WorldBookEditorBoundaryHostTest --tests com.example.chatbar.data.repository.WorldBookPayloadAuthorityTest --tests com.example.chatbar.data.repository.WorldBookPayloadCredentialsTest --tests com.example.chatbar.data.repository.WorldBookEditorOriginHostTest.editingFirstThenDeletingSecondKeepsItsOwnOpaqueDataThroughActualSave --tests com.example.chatbar.data.repository.WorldBookEditorOriginHostTest.normalUniqueEntryEditingStillSavesAndKeepsUnrelatedRootData --tests com.example.chatbar.data.repository.RepositoryPublicationCancellationTest --tests com.example.chatbar.data.repository.RepositoryMutationCancellationTest.cancellationWhileQueuedBeforeWritingLeavesFilesAndWarmCacheIntact
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
