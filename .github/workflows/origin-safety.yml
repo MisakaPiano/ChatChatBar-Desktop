@@ -13,8 +13,8 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: r07-before-raw5
-            source: 3989af35329af1ddfd9badfd4e56052188b26e47
+          - label: r07-official-raw5
+            source: 1848abb7596cc1cfd31010334b8b274da0859d13
             prepare: prepare-r07-entry.py
             filters: --tests com.example.chatbar.data.repository.R07WorldBookRawLifecycleHostTest
     env:
