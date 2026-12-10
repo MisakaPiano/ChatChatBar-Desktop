@@ -101,4 +101,34 @@ class RepositoryRefreshNavigationHostUiTest {
         rule.onNodeWithText("角色卡变更已保存",substring=true).assertIsDisplayed()
         note("assertions-complete")
     }
+    @Test fun actualHealthyRetryClearsTheWarningWithoutChangingTheChatDraft(){
+        val sibling=File(app.filesDir,"entities/character_cards/bad.json")
+        val original=sibling.readBytes()
+        val messages=File(app.filesDir,"entities/chat_messages/s_m.json").readBytes()
+        actualChatToCharacterSaveReturnsWithItsSeparateRefreshWarning()
+        sibling.writeBytes(original)
+        // Repairing a file alone cannot clear the warning without a complete read.
+        rule.onNodeWithText("角色卡变更已保存",substring=true).assertIsDisplayed()
+        rule.onNodeWithContentDescription("会话人物，已启用 0/1").performClick()
+        rule.onNodeWithContentDescription("Synthetic person已在角色卡中关闭，点击编辑角色卡").performClick()
+        awaitState{rule.onAllNodesWithText("编辑角色卡").fetchSemanticsNodes().isNotEmpty()}
+        rule.onNode(hasSetTextAction() and hasText("Synthetic renamed card")).performTextReplacement("Healthy retry card")
+        rule.onNodeWithContentDescription("保存",substring=true).performClick()
+        awaitState{rule.onAllNodesWithContentDescription("会话人物，已启用 0/1").fetchSemanticsNodes().isNotEmpty() && rule.onAllNodesWithText("编辑角色卡").fetchSemanticsNodes().isEmpty() && rule.onAllNodesWithText("角色卡变更已保存",substring=true).fetchSemanticsNodes().isEmpty()}
+        val stored=runBlocking{app.characterRepository.getById("good",requireReadable=true)}!!
+        assertEquals("Healthy retry card",stored.name);assertEquals("Synthetic greeting",stored.greeting)
+        assertEquals("Retain synthetic appearance",stored.characters.single().appearance);assertFalse(stored.characters.single().enabled)
+        assertNull(runBlocking{app.characterRepository.refreshWarning.first()})
+        assertArrayEquals(original,sibling.readBytes())
+        assertArrayEquals(messages,File(app.filesDir,"entities/chat_messages/s_m.json").readBytes())
+        assertEquals("Retain unsent draft",runBlocking{app.chatRepository.getSessionDraft("s")})
+        rule.onNodeWithContentDescription("会话人物，已启用 0/1").assertIsDisplayed()
+        rule.onNodeWithText("角色卡变更已保存",substring=true).assertDoesNotExist()
+        hierarchy("healthy-chat")
+        File(proof,"REFRESH_NAV_HEALTHY_RETRY.json").writeText(buildJsonObject{
+            put("warningClearedAfterCompleteSave",true);put("actualChatRestored",true);put("savedName",stored.name)
+            put("originalSiblingAndMessagesRetained",true);put("draftRetained",true)
+        }.toString())
+    }
+
 }
