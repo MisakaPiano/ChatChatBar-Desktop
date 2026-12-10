@@ -5,6 +5,7 @@ assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()==ex
 before={str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in Path('app/app/src/main').rglob('*.kt')}
 import re
 qualified = sorted(set(re.findall(r'--tests\s+(com\.example\.chatbar\.[A-Za-z0-9_.]+)', sys.argv[2])))
+qualified = sorted(set('.'.join(parts[:next(i for i, part in enumerate(parts) if part[0].isupper()) + 1]) for parts in (name.split('.') for name in qualified)))
 assert qualified, sys.argv[2]
 tests={name.rsplit('.',1)[1]:name.removeprefix('com.example.chatbar.').rsplit('.',1)[0].replace('.','/') for name in qualified}
 originalTestHashes={}
