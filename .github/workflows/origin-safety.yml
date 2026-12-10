@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: fixed61
-            source: 211ea96bcb5de7cc2951ef6403f42f3b8ad17a5e
-            prepare: prepare-package-version-fixed61.py
-            filters: --tests com.example.chatbar.domain.card.WorldBookPackageEntryIdentityAliasTest --tests com.example.chatbar.domain.card.WorldBookPackageClaimConflictEntryTest --tests com.example.chatbar.domain.card.WorldBookPackageImportAliasNormalEntryTest --tests com.example.chatbar.domain.card.WorldBookPackageVersionRoundTripTest --tests com.example.chatbar.domain.card.WorldBookPackageIdentitySelectionTest --tests com.example.chatbar.domain.card.WorldBookPackageReservedIdentityEntryTest --tests com.example.chatbar.domain.card.WorldBookPackageGlobalFallbackEntryTest --tests com.example.chatbar.domain.card.WorldBookPackageLegacyAmbiguityEntryTest --tests com.example.chatbar.domain.card.WorldBookPackageRankPriorityEntryTest --tests com.example.chatbar.domain.card.PresetDependencySelectionTest --tests com.example.chatbar.domain.card.PresetDependencyIdentityBoundaryTest --tests com.example.chatbar.domain.card.WorldBookReusePolicyTest --tests com.example.chatbar.domain.card.PresetIdentitySelectionTest
+          - label: committed-refresh-before4
+            source: 062da6f1167e9eb1e6e2097d45baeefeef224fef
+            prepare: prepare-committed-refresh.py
+            filters: --tests com.example.chatbar.data.repository.CommittedOperationRefreshEntryHostTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -55,7 +55,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: package-version-${{ matrix.label }}-original
+          name: publication-${{ matrix.label }}-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/test-results/testDebugUnitTest/
