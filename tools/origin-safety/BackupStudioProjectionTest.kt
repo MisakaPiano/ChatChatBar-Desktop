@@ -195,6 +195,22 @@ class BackupStudioProjectionTest {
         assertEquals(original, json(out, name))
     }
 
+    @Test fun unselectedWorkspaceLongValuesDoNotBlockUnrelatedSettingsExport() {
+        val names = listOf("novelai_studio_draft", "novelai_studio_history_undo", "novelai_studio_guidance_checkpoint",
+            "novelai_design_current", "novelai_design_conversations")
+        for (name in names) {
+            val root = fixture()
+            val original = buildJsonObject {
+                if (name == "novelai_design_conversations") put("id", "design-1")
+                put("future", buildJsonObject { put("aiDesignModelId", "x".repeat(32769)) })
+            }
+            write(root, entityRelative(name), original.toString())
+            val out = roundTrip(root, AppBackupSelection(globalOptions = setOf("themeMode")))
+            assertFalse(File(out, entityRelative(name)).exists())
+            assertTrue(File(out, "entities/app_settings.json").isFile)
+        }
+    }
+
     private fun draft() = NovelAiStudioDraft(stylePrompt = "synthetic style", basePrompt = "synthetic base",
         negativePrompt = "synthetic negative", importedCharacterCardId = "card", aiDesignModelId = "explicit-design",
         followDefaultNovelAiImageModel = true, updatedAt = 1)
