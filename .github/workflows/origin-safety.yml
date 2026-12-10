@@ -1,4 +1,4 @@
-name: In-app workspace declared export projection
+name: Declared identity capture boundary
 on:
   push:
     branches: [validation/android-raw-origin-safety-20261210]
@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: studio-projection-cancellation1
-            source: 64dddafa2358e2a96921d8a20b437431cee45401
-            prepare: prepare-studio-projection.py
-            filters: --tests com.example.chatbar.domain.backup.BackupStudioProjectionTest.cancellationWhileStreamingUnknownSettingValuePropagatesWithoutEditingSource
+          - label: pr30-before-capture8
+            source: c84f3330d1dc50e985264c81bb486b408c54b448
+            prepare: prepare-pr30-capture.py
+            filters: --tests com.example.chatbar.domain.backup.BackupDeclaredIdentityEntryHostTest.capture*
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -55,7 +55,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: studio-${{ matrix.label }}-original
+          name: capture-${{ matrix.label }}-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/test-results/testDebugUnitTest/
