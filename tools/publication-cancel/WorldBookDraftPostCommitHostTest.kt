@@ -1,0 +1,133 @@
+package com.example.chatbar.data.repository
+
+import android.app.Application
+import android.content.Context
+import android.content.ContextWrapper
+import android.os.Looper
+import androidx.lifecycle.viewModelScope
+import com.example.chatbar.ChatBarApp
+import com.example.chatbar.ui.worldbook.WorldBookEditViewModel
+import java.io.File
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import java.util.concurrent.ConcurrentHashMap
+import com.example.chatbar.data.local.JsonFileStorage
+import com.example.chatbar.data.local.entity.WorldBookEntry
+import org.junit.*
+import org.junit.Assert.*
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.LooperMode
+import kotlinx.serialization.json.*
+
+/** Actual editor VM methods used by Save/Draft/entry controls; host only,
+ * without a fake writer, paid API or reconstructed player input. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk=[28],application=Application::class)
+@LooperMode(LooperMode.Mode.PAUSED)
+class WorldBookDraftPostCommitHostTest {
+    private lateinit var app: ChatBarApp
+    private val models=mutableListOf<WorldBookEditViewModel>()
+    private val json=Json{ignoreUnknownKeys=true}
+    private val raw="""{"id":"w","name":"Synthetic book","createdAt":1,"updatedAt":1,"futureRoot":{"raw":2e+05},"entries":[{"id":"repeat","content":"First","futureEntry":{"owner":"left"}},{"id":"repeat","content":"Second","futureEntry":{"owner":"right"}}]}"""
+    private val bookFile get()=File(app.filesDir,"entities/world_books/w.json")
+    private val draftFile get()=File(app.filesDir,"entities/edit_drafts/world_book_w.json")
+    @Before fun setup() {
+        val base=RuntimeEnvironment.getApplication()
+        app=ChatBarApp()
+        ContextWrapper::class.java.getDeclaredMethod("attachBaseContext",Context::class.java).apply{isAccessible=true}.invoke(app,base)
+        ChatBarApp::class.java.getDeclaredField("instance").apply{isAccessible=true}.set(null,app)
+        // Same established host-bootstrap boundary: real dependency constructors,
+        // no onCreate/community/bootstrap or generation action.
+        // Real editor/repositories, explicitly excluding pending PR25 bootstrap.
+        app.applicationScope.cancel()
+        ChatBarApp::class.java.getDeclaredMethod("initializeDependencies").apply{isAccessible=true}.invoke(app)
+    }
+    @After fun stop() {
+        models.forEach{it.viewModelScope.cancel()}
+        if(::app.isInitialized){app.applicationScope.cancel();runCatching{app.voicePlaybackController.stop()}}
+    }
+    private fun seed(text:String=raw){bookFile.parentFile!!.mkdirs();bookFile.writeText(text)}
+    private fun drive(condition:()->Boolean) {
+        val deadline=System.nanoTime()+20_000_000_000L
+        while(!condition()&&System.nanoTime()<deadline){Shadows.shadowOf(Looper.getMainLooper()).idle();Thread.yield()}
+        assertTrue("Actual editor did not reach the required state",condition())
+    }
+    private fun editor():WorldBookEditViewModel=WorldBookEditViewModel("w","synthetic-editor").also{
+        models.add(it);drive{it.draftReady}
+    }
+    private fun save(vm:WorldBookEditViewModel,asNew:Boolean=false) {
+        var success=false
+        vm.save(onSuccess={success=true},saveAsNew=asNew)
+        drive{success||(!vm.isSaving.value&&vm.draftError!=null)}
+        assertTrue("Actual editor save must succeed; error=${vm.draftError}",success)
+    }
+    private fun owner(value:JsonObject)=value.getValue("entries").jsonArray.single().jsonObject
+        .getValue("futureEntry").jsonObject.getValue("owner").jsonPrimitive.content
+
+
+    private fun draft(vm:WorldBookEditViewModel) {
+        vm.scheduleDraftSave();var done=false
+        vm.saveDraftAndExit{done=true};drive{done||vm.draftError!=null}
+        assertTrue("Actual raw draft save must complete: ${vm.draftError}",done)
+    }
+    private fun payload(file:File=draftFile)=json.parseToJsonElement(file.readText()).jsonObject.getValue("worldBookPayload").jsonObject
+    private fun owners(book:JsonObject)=book.getValue("entries").jsonArray.map{
+        it.jsonObject.getValue("futureEntry").jsonObject.getValue("owner").jsonPrimitive.content}
+    private fun find(name:String)=File(app.filesDir,"entities/world_books").listFiles().orEmpty().single{
+        it.extension=="json"&&json.parseToJsonElement(it.readText()).jsonObject["name"]?.jsonPrimitive?.content==name}
+    private fun retainedLegacyDraft() {
+        draftFile.parentFile!!.mkdirs()
+        draftFile.writeText("""{"id":"world_book_w","entityType":"WORLD_BOOK","mode":"EDIT","targetId":"w","draftSessionId":"prior-synthetic","createdAt":1,"updatedAt":1,"futureWrapper":{"raw":7e+02},"worldBookPayload":$raw}""")
+    }
+    @Test fun rawTargetConflictMustExposeTheExistingSaveAsNewDialog() {
+        seed();val first=editor();first.name="My retained draft";draft(first);first.viewModelScope.cancel()
+        bookFile.writeText(bookFile.readText().replace("2e+05","3e+05"));val newer=bookFile.readBytes()
+        val vm=editor();vm.restoreDraft();val draftBefore=draftFile.readBytes();var success=false
+        vm.save(onSuccess={success=true},forceOverwrite=true);drive{!vm.isSaving.value}
+        assertFalse(success);assertNotNull(vm.draftError)
+        assertArrayEquals(newer,bookFile.readBytes());assertArrayEquals(draftBefore,draftFile.readBytes())
+        assertTrue("The real screen only offers Save As New when saveConflict is set",vm.saveConflict)
+        vm.saveConflict=false;save(vm,asNew=true)
+        assertArrayEquals(newer,bookFile.readBytes())
+        assertTrue(find("My retained draft").readText().contains("2e+05"))
+    }
+    @Test fun editingDuringActualDraftCleanupKeepsTheRealBackGuardAndNewDraftDirty() {
+        seed();val vm=editor();vm.description="Existing saved draft";draft(vm)
+        vm.description="Formal snapshot";vm.scheduleDraftSave()
+        val storage=app.worldBookRepository.javaClass.getDeclaredField("storage").apply{isAccessible=true}
+            .get(app.worldBookRepository) as JsonFileStorage
+        @Suppress("UNCHECKED_CAST")
+        val mutexes=JsonFileStorage::class.java.getDeclaredField("entityMutexes").apply{isAccessible=true}
+            .get(storage) as ConcurrentHashMap<String,Mutex>
+        val real=mutexes.getValue("edit_drafts");val cleanup=CompletableDeferred<Unit>()
+        var held=false;var exited=false
+        mutexes["edit_drafts"]=object:Mutex by real {
+            override suspend fun lock(owner:Any?) {
+                val frames=Thread.currentThread().stackTrace.map{it.className+"."+it.methodName}
+                if(!cleanup.isCompleted && frames.any{it.contains("deleteRepresentationIfUnchanged")}) {
+                    check(real.tryLock());held=true;cleanup.complete(Unit)
+                }
+                real.lock(owner)
+            }
+        }
+        try {
+            vm.save(onSuccess={exited=true});drive{cleanup.isCompleted}
+            assertTrue(vm.isSaving.value);assertFalse(exited)
+            assertEquals("Formal snapshot",json.parseToJsonElement(bookFile.readText()).jsonObject.getValue("description").jsonPrimitive.content)
+            vm.description="New edit during cleanup";vm.scheduleDraftSave()
+            assertEquals("New edit during cleanup",vm.description)
+            assertTrue("The actual Back route must still see local changes while cleanup is suspended",vm.hasLocalChanges)
+            assertTrue("The new edit must not appear saved before cleanup finishes",vm.hasUnsavedDraftChanges)
+            real.unlock();held=false;mutexes["edit_drafts"]=real;drive{!vm.isSaving.value}
+            assertFalse(exited);assertTrue(vm.hasLocalChanges);assertTrue(vm.hasUnsavedDraftChanges)
+            draft(vm)
+            assertEquals("New edit during cleanup",payload().getValue("description").jsonPrimitive.content)
+            assertEquals(listOf("left","right"),owners(payload()))
+            assertEquals("Formal snapshot",json.parseToJsonElement(bookFile.readText()).jsonObject.getValue("description").jsonPrimitive.content)
+        } finally {if(held)real.unlock();mutexes["edit_drafts"]=real}
+    }
+}
