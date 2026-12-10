@@ -12,7 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: imported-same-dto-old
+          - label: payload-freeze-old
             source: ca2baf45efbedace584e7a3fffb7e92944f3a061
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
@@ -42,7 +42,7 @@ jobs:
         working-directory: app
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.data.repository.WorldBookImportedSourceWitnessHostTest --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.data.repository.WorldBookPayloadFreezeTest --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
       - name: Preserve actual source and results
         if: always()
         run: |
