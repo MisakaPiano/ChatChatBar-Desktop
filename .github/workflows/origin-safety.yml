@@ -13,22 +13,14 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: locked-root-before
-            source: b55c8e12f9bed129039eb33cf5c71664c5d535e0
-            prepare: prepare-recovery-slot-boundaries.py
-            filters: --tests com.example.chatbar.data.repository.WorldBookRecoverySlotBoundaryHostTest.foreignOwnerCannotPublishThroughLockedRepresentationPath
-          - label: recovery-fixed
-            source: 8dd1b9595db54cd29ab8e717bd783c3abf6c0984
-            prepare: prepare-recovery-slot-boundaries.py
-            filters: --tests com.example.chatbar.data.repository.WorldBookRecoverySlotBoundaryHostTest
-          - label: retained-core-fixed
-            source: 8dd1b9595db54cd29ab8e717bd783c3abf6c0984
-            prepare: prepare-retained-all.py
-            filters: --tests com.example.chatbar.data.repository.WorldBookHotSourceHostTest --tests com.example.chatbar.data.repository.WorldBookOriginTargetHostTest --tests com.example.chatbar.data.repository.WorldBookRetainedSourceHostTest
-          - label: manage-fixed
-            source: 8dd1b9595db54cd29ab8e717bd783c3abf6c0984
-            prepare: prepare-orphan-manage-ui.py
-            filters: --tests com.example.chatbar.data.repository.WorldBookOrphanDraftManageHostUiTest
+          - label: public-cache-before
+            source: 1848abb7596cc1cfd31010334b8b274da0859d13
+            prepare: prepare-publication-cache-slice.py
+            filters: --tests com.example.chatbar.data.repository.RepositoryInitialPublicationSnapshotTest --tests com.example.chatbar.data.repository.RepositoryCachePublicationBoundaryTest --tests com.example.chatbar.data.repository.RepositoryPublicationEntryHostTest
+          - label: public-cache-fixed
+            source: 54c816497af15a035e581f5895119177ea64206c
+            prepare: prepare-publication-cache-slice.py
+            filters: --tests com.example.chatbar.data.repository.RepositoryPublicationCancellationTest --tests com.example.chatbar.data.repository.RepositoryInitialPublicationSnapshotTest --tests com.example.chatbar.data.repository.RepositoryCachePublicationBoundaryTest --tests com.example.chatbar.data.repository.RepositoryPublicationEntryHostTest --tests com.example.chatbar.data.repository.PublishedEntityCacheTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -67,7 +59,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: retained-source-final-${{ matrix.label }}-original
+          name: publication-cache-${{ matrix.label }}-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/test-results/testDebugUnitTest/
