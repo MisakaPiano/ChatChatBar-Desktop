@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - master
+      - codex/desktop-fish-pr9-six-test-isolation-20261210
 
 concurrency:
   group: platform-ci-${{ github.event.pull_request.number || github.ref }}
