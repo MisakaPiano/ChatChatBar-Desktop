@@ -12,11 +12,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: old
-            source: de70b875371f5c1416f2f9ede907444b41735ff0
-            filters: --tests com.example.chatbar.domain.card.RepeatedCharacterItemOriginTest --tests com.example.chatbar.domain.card.RepeatedWorldBookItemOriginTest.introducingASecondUseOfAnOldIdCannotAssignItsUnknownDataByNewOrder --tests com.example.chatbar.domain.card.RepeatedWorldBookItemOriginTest.identicalModeledDuplicatesKeepTheirSeparatePayloadsOnATitleChange
           - label: fixed
-            source: 3f6841431e5554c9b144f9021c91c8ae403bbb25
+            source: 54ad58368beb995c9df17c34b6db7287e484fd2a
             filters: --tests com.example.chatbar.domain.card.RepeatedWorldBookItemOriginTest --tests com.example.chatbar.domain.card.RepeatedCharacterItemOriginTest --tests com.example.chatbar.data.local.PreservedEntityJsonTest --tests com.example.chatbar.data.repository.RepositoryRawSaveIntentTest --tests com.example.chatbar.domain.card.WorldBookDuplicateRawTest --tests com.example.chatbar.domain.card.WorldBookCopyPublicationTest --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
