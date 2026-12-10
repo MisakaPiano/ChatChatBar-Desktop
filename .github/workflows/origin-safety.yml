@@ -1,0 +1,63 @@
+name: R07 repeated-item origin safety and preservation controls
+on:
+  push:
+    branches: [validation/android-raw-origin-safety-20261210]
+permissions:
+  contents: read
+jobs:
+  origin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: old
+            source: de70b875371f5c1416f2f9ede907444b41735ff0
+            filters: --tests com.example.chatbar.domain.card.RepeatedCharacterItemOriginTest --tests com.example.chatbar.domain.card.RepeatedWorldBookItemOriginTest.introducingASecondUseOfAnOldIdCannotAssignItsUnknownDataByNewOrder --tests com.example.chatbar.domain.card.RepeatedWorldBookItemOriginTest.identicalModeledDuplicatesKeepTheirSeparatePayloadsOnATitleChange
+          - label: fixed
+            source: 3f6841431e5554c9b144f9021c91c8ae403bbb25
+            filters: --tests com.example.chatbar.domain.card.RepeatedWorldBookItemOriginTest --tests com.example.chatbar.domain.card.RepeatedCharacterItemOriginTest --tests com.example.chatbar.data.local.PreservedEntityJsonTest --tests com.example.chatbar.data.repository.RepositoryRawSaveIntentTest --tests com.example.chatbar.domain.card.WorldBookDuplicateRawTest --tests com.example.chatbar.domain.card.WorldBookCopyPublicationTest --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest
+    env:
+      CHATBAR_SUPABASE_URL: https://synthetic.invalid
+      CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
+    steps:
+      - uses: actions/checkout@v4
+      - name: Freeze identical tests and checkout actual source
+        run: |
+          cp -R tools/origin-safety "$RUNNER_TEMP/origin-safety"
+          git fetch --no-tags --depth=1 origin ${{ matrix.source }}
+          git checkout --detach ${{ matrix.source }}
+          mkdir -p tools
+          cp -R "$RUNNER_TEMP/origin-safety" tools/
+          python3 tools/origin-safety/prepare-origin-safety.py '${{ matrix.source }}'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+      - name: Actual repository, copy, migration and representation tests
+        working-directory: app
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest ${{ matrix.filters }} --no-daemon --no-configuration-cache --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+      - name: Preserve actual source and originals even on failure
+        if: always()
+        run: |
+          mkdir -p app/app/build/origin-safety-evidence
+          git rev-parse HEAD > app/app/build/origin-safety-evidence/source-sha.txt
+          git diff -- app/app/src/main > app/app/build/origin-safety-evidence/main-source-diff.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: origin-safety-${{ matrix.label }}-original
+          path: |
+            app/app/build/origin-safety-evidence/
+            app/app/build/test-results/testDebugUnitTest/
+            app/app/build/reports/tests/testDebugUnitTest/
