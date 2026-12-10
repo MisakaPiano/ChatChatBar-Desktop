@@ -22,6 +22,7 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import javax.imageio.ImageIO
+import kotlinx.coroutines.runBlocking
 import kotlin.test.*
 
 /** First batch: real receiver validation only, not display/request/export or native restart. */
@@ -147,7 +148,7 @@ class DesktopAvifReceptionWorkerTest {
         val pid = Files.readString(marker).trim().toLong()
         assertFalse(ProcessHandle.of(pid).map { it.isAlive }.orElse(false))
     }
-    private fun seed(root: Path, text: String, image: String) {
+    private suspend fun seed(root: Path, text: String, image: String) {
         val storage = JsonFileStorage(root)
         storage.saveEntity("chat_sessions", "s", ChatSession("s", "card", "Synthetic", createdAt=1, updatedAt=1), ChatSession.serializer())
         storage.saveEntity("chat_messages", "s_m", ChatMessage("m", "s", MessageRole.USER, text, images=listOf(image), createdAt=2, updatedAt=2), ChatMessage.serializer())
@@ -159,7 +160,7 @@ class DesktopAvifReceptionWorkerTest {
         try { ByteArrayOutputStream().use { check(ImageIO.write(raster,"png",it)); it.toByteArray() } } finally { raster.flush() }
     }
     private fun hash(bytes: ByteArray) = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
-    private fun fixture(work: (Path) -> Unit) {
+    private fun fixture(work: suspend (Path) -> Unit) = runBlocking {
         val root=Files.createTempDirectory("synthetic-avif-worker-").toRealPath()
         try { work(root) } finally {
             check(root.startsWith(Path.of(System.getProperty("java.io.tmpdir")).toRealPath()))
