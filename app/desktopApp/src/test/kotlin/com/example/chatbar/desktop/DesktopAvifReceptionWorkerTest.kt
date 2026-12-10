@@ -122,6 +122,10 @@ class DesktopAvifReceptionWorkerTest {
         val answer = DesktopAvifProcess.run(listOf(exe.toString()), 5000)
         assertEquals(0, answer.exit)
         assertEquals("CCB_AVIF_JOB_MEMORY_REFUSAL", answer.stdout.toString(Charsets.US_ASCII).trim())
+        val limits = requireNotNull(Regex("CCB_AVIF_JOB_MEMORY requested=([0-9]+) applied=([0-9]+) page=([0-9]+)").matchEntire(answer.stderr.toString(Charsets.US_ASCII).trim()))
+        val requested=limits.groupValues[1].toLong(); val applied=limits.groupValues[2].toLong(); val page=limits.groupValues[3].toLong()
+        assertEquals(64L*1024*1024+24,requested)
+        assertTrue(page>0 && applied>0 && applied<=requested && requested-applied<page && applied%page==0L)
     }
 
     @Test fun timeoutInterruptionAndOutputBudgetEndTheirOwnChild() = fixture { root ->

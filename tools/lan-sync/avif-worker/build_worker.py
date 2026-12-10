@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import struct
@@ -142,6 +143,12 @@ def main():
     (root/'budget-probe.stderr.log').write_bytes(observed.stderr)
     if observed.returncode != 0 or observed.stdout.strip() != b'CCB_AVIF_JOB_MEMORY_REFUSAL':
         raise RuntimeError('Native Job memory refusal probe did not pass')
+    proof=re.fullmatch(r'CCB_AVIF_JOB_MEMORY requested=([0-9]+) applied=([0-9]+) page=([0-9]+)',observed.stderr.decode('ascii').strip())
+    if proof is None:
+        raise RuntimeError('Native Job page-limit proof missing')
+    requested,applied,page=map(int,proof.groups())
+    if requested!=64*1024*1024+24 or page<=0 or applied<=0 or applied>requested or requested-applied>=page or applied%page:
+        raise RuntimeError('Native Job limit exceeds or does not match the requested page-granular budget')
     notices=[]
     for name in SOURCES:
         dependency=root/'deps'/name
@@ -169,7 +176,7 @@ def main():
         text=project.read_text(encoding='utf-8-sig')
         objects.append(dict(project=str(project.relative_to(root)),sha256=sha(project.read_bytes()),staticRuntimePresent='MultiThreaded' in text))
     manifest=dict(source=source,dependencies=dependencies,workerSha256=sha(worker.read_bytes()),workerBytes=worker.stat().st_size,imports=imports,
-                  nativeMemoryProbe=dict(sha256=sha(probe.read_bytes()),exit=observed.returncode,imports=probe_imports,stdout=observed.stdout.decode()),
+                  nativeMemoryProbe=dict(sha256=sha(probe.read_bytes()),exit=observed.returncode,imports=probe_imports,stdout=observed.stdout.decode(),stderr=observed.stderr.decode(),memoryLimit=dict(requested=requested,applied=applied,page=page)),
                   notices=[{k:v for k,v in x.items() if k!='text'} for x in notices],projects=objects,
                   scope='validation worker only; no display/request/export or final package acceptance')
     (root/'NATIVE_BUILD.json').write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf-8')

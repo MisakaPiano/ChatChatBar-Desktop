@@ -11,6 +11,11 @@
  * The job handle remains open until this process exits; only this process owns it. */
 static HANDLE ccb_job;
 static int ccb_sandbox(uint64_t memory_bytes) {
+    SYSTEM_INFO system = {0};
+    GetSystemInfo(&system);
+    if (!system.dwPageSize || memory_bytes < system.dwPageSize) return 0;
+    /* Job limits are page-granular. Round DOWN: never enlarge the record budget. */
+    const SIZE_T applied_memory = (SIZE_T)(memory_bytes - memory_bytes % system.dwPageSize);
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {0};
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY |
@@ -18,7 +23,7 @@ static int ccb_sandbox(uint64_t memory_bytes) {
         JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
     limits.BasicLimitInformation.ActiveProcessLimit = 1;
     limits.BasicLimitInformation.PerProcessUserTimeLimit.QuadPart = 10LL * 10000000LL;
-    limits.ProcessMemoryLimit = (SIZE_T)memory_bytes;
+    limits.ProcessMemoryLimit = applied_memory;
     ccb_job = CreateJobObjectW(NULL, NULL);
     if (!ccb_job) return 0;
     if (!SetInformationJobObject(ccb_job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)) ||
@@ -27,7 +32,7 @@ static int ccb_sandbox(uint64_t memory_bytes) {
     }
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION observed = {0};
     return QueryInformationJobObject(ccb_job, JobObjectExtendedLimitInformation, &observed, sizeof(observed), NULL) &&
-        observed.ProcessMemoryLimit == (SIZE_T)memory_bytes &&
+        observed.ProcessMemoryLimit == applied_memory &&
         observed.BasicLimitInformation.ActiveProcessLimit == 1 &&
         (observed.BasicLimitInformation.LimitFlags & limits.BasicLimitInformation.LimitFlags) == limits.BasicLimitInformation.LimitFlags;
 }

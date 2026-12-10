@@ -24,7 +24,8 @@ upstream commits, build patch, notices and project files. This does not replace
 final package/signature/upgrade or legal distribution review.
 
 The worker installs and verifies its own Windows Job limits before opening input:
-one process, ten seconds user CPU, and `24 * pixelBudget + 64 MiB` process commit.
+one process, ten seconds user CPU, and `24 * pixelBudget + 64 MiB` process commit, rounded down to the actual
+system page size before setting and strictly querying it (never increasing it).
 Record pixel budget is at most the existing ordinary 32,000,000 pixels, width and
 height at most 16,384, one frame, no incremental/progressive exposure, and color
 plus alpha only. Exif/XMP are ignored before parse. Outer meta/moov payloads are
@@ -48,7 +49,9 @@ codec/IO failures remain distinct. Typed local codec failures escape dependency
 content classification rather than blaming the authenticated source attachment.
 
 Native memory enforcement is checked by a separate test executable requesting
-128 MiB commit under a 64 MiB Job cap after checking global headroom. It is never
+128 MiB commit under a page-rounded-down `64 MiB + 24 B` Job request after
+checking global headroom. Its bounded stderr records requested/applied/page values;
+the builder and Desktop test require the actual limit to remain within budget. It is never
 included in main resources. Desktop synthetic tests exercise actual Workspace
 reception, PNG regression, invalid-input record/original preservation, budgets,
 input IO, and the process owner's timeout/interruption/output limits. They do not
