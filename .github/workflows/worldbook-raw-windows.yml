@@ -5,12 +5,22 @@ on:
 permissions:
   contents: read
 jobs:
-  baseline:
+  boundary:
     runs-on: windows-latest
     defaults:
       run:
         shell: bash
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: old
+            source: 4149495763eb211319b5dc248e85439971b2fd24
+            filters: --tests com.example.chatbar.data.repository.RepositoryWindowsUnreadableProjectionTest
+          - label: fixed
+            source: 8b8aa789a70b0e219040502631b5f23f3af27651
+            filters: --tests com.example.chatbar.domain.card.WorldBookMigrationPersistenceBoundaryTest.corruptColdBookCannotBeOverwrittenByEmbeddedMigration --tests com.example.chatbar.domain.card.WorldBookMigrationPersistenceBoundaryTest.corruptBookAfterRepositoryInitializationStillCannotBeOverwritten --tests com.example.chatbar.domain.card.WorldBookMigrationPersistenceBoundaryTest.temporarilyDeniedColdBookReadCannotAuthorizeReplacement --tests com.example.chatbar.domain.card.WorldBookMigrationPersistenceBoundaryTest.temporarilyDeniedWarmBookReadCannotAuthorizeReplacement --tests com.example.chatbar.domain.card.WorldBookMigrationPersistenceBoundaryTest.corruptReadOnlyBookAndEmbeddedPayloadStayIntact --tests com.example.chatbar.domain.card.WorldBookMigrationPersistenceBoundaryTest.genuinelyMissingBookIsCreatedAndCardLinksAreMigrated --tests com.example.chatbar.data.repository.RepositoryWindowsUnreadableProjectionTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -20,11 +30,11 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/r07"
           cp tools/worldbook-preservation/* "$RUNNER_TEMP/r07/"
-          git fetch --no-tags --depth=1 origin 8feac7598d66f8975994efa676d26f939505f4e1
-          git checkout --detach 8feac7598d66f8975994efa676d26f939505f4e1
+          git fetch --no-tags --depth=1 origin ${{ matrix.source }}
+          git checkout --detach ${{ matrix.source }}
           mkdir -p tools/worldbook-preservation
           cp "$RUNNER_TEMP/r07/"* tools/worldbook-preservation/
-          python3 tools/worldbook-preservation/prepare-windows-raw.py
+          python3 tools/worldbook-preservation/prepare-windows-raw.py '${{ matrix.source }}'
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -42,7 +52,7 @@ jobs:
         working-directory: app
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --tests com.example.chatbar.domain.card.WorldBookMigrationPersistenceBoundaryTest.corruptColdBookCannotBeOverwrittenByEmbeddedMigration --tests com.example.chatbar.domain.card.WorldBookMigrationPersistenceBoundaryTest.corruptBookAfterRepositoryInitializationStillCannotBeOverwritten --tests com.example.chatbar.domain.card.WorldBookMigrationPersistenceBoundaryTest.temporarilyDeniedColdBookReadCannotAuthorizeReplacement --tests com.example.chatbar.domain.card.WorldBookMigrationPersistenceBoundaryTest.temporarilyDeniedWarmBookReadCannotAuthorizeReplacement --tests com.example.chatbar.domain.card.WorldBookMigrationPersistenceBoundaryTest.corruptReadOnlyBookAndEmbeddedPayloadStayIntact --tests com.example.chatbar.domain.card.WorldBookMigrationPersistenceBoundaryTest.genuinelyMissingBookIsCreatedAndCardLinksAreMigrated --no-daemon --no-configuration-cache --max-workers=1 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
+          ./gradlew :app:testDebugUnitTest ${{ matrix.filters }} --no-daemon --no-configuration-cache --max-workers=1 '-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' --stacktrace
       - name: Record actual source and raw test outcome
         if: always()
         run: |
@@ -53,7 +63,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: raw-worldbook-windows-boundaries-original
+          name: snapshot-windows-${{ matrix.label }}-original
           path: |
             app/app/build/r07-evidence/
             app/app/build/test-results/testDebugUnitTest/
