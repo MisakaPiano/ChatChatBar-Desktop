@@ -13,14 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: official
-            source: 1848abb7596cc1cfd31010334b8b274da0859d13
-            prepare: prepare-bootstrap-input-io.py
-            filters: --tests com.example.chatbar.domain.card.SpeakerMigrationInputIoTest.coldReadFailurePropagatesWithoutPublishingMigrationSuccess
-          - label: fixed
+          - label: old
             source: aecbe799906e4ead520ea1361e1a30ea1c6bf0d3
-            prepare: prepare-bootstrap-input-fixed.py
-            filters: --tests com.example.chatbar.domain.card.SpeakerMigrationInputIoTest --tests com.example.chatbar.domain.card.SpeakerMigrationIsolationTest --tests com.example.chatbar.domain.card.SpeakerMigrationPreservationTest --tests com.example.chatbar.domain.card.CharacterSpeakerMigrationTest --tests com.example.chatbar.domain.card.SpeakerMigrationRawIntegrationTest --tests com.example.chatbar.domain.card.SpeakerMigrationRawBoundaryTest.duplicateNamePropertyRefusesWriteAndLeavesOriginalBytes --tests com.example.chatbar.domain.card.SpeakerMigrationRawBoundaryTest.changedLatestRowIsNotOverwrittenAndCacheRefreshes --tests com.example.chatbar.domain.card.SpeakerMigrationRawBoundaryTest.deletedLatestRowIsNotResurrected --tests com.example.chatbar.domain.card.SpeakerMigrationRawBoundaryTest.latestUnownedFieldsComeFromPhysicalRowNotOldCache
+            prepare: prepare-origin-witness.py
+            filters: --tests com.example.chatbar.domain.card.SpeakerMigrationInputBoundaryTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -59,7 +55,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: bootstrap-input-io-${{ matrix.label }}-original
+          name: bootstrap-input-boundary-fixed-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/test-results/testDebugUnitTest/
