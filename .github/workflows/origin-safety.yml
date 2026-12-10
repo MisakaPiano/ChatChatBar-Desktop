@@ -13,10 +13,14 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: r07-final-draft-publication36
+          - label: r07-before-complete-draft-fields1
+            source: 67bcd3ba4c9fddd7b14611dd3c516c052004bdd4
+            prepare: prepare-r07-selected.py
+            filters: --tests com.example.chatbar.data.repository.R07DraftLastGoodFieldsTest
+          - label: r07-after-complete-draft-fields1
             source: 8bd963611d095c5c5c917509b0656cebfe3ffb27
             prepare: prepare-r07-selected.py
-            filters: --tests com.example.chatbar.data.repository.R07DraftPublicationHostTest --tests com.example.chatbar.data.repository.R07DraftTargetIdentityHostTest --tests com.example.chatbar.data.repository.R07DraftAdjacentBoundaryHostTest --tests com.example.chatbar.data.repository.R07CopyPublicationHostTest --tests com.example.chatbar.data.repository.R07WorldBookRawLifecycleHostTest --tests com.example.chatbar.data.repository.R07WorldBookSaveEntryHostTest --tests com.example.chatbar.data.repository.R07WorldBookBulkEntryHostTest --tests com.example.chatbar.data.repository.RepositoryPublicationCancellationTest --tests com.example.chatbar.data.repository.RepositoryConditionalDeleteCancellationTest --tests com.example.chatbar.data.repository.RepositoryPublicationMutableInputTest
+            filters: --tests com.example.chatbar.data.repository.R07DraftLastGoodFieldsTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
