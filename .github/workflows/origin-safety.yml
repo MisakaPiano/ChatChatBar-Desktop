@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: warning-nav-fixed2
+          - label: warning-nav-counter1-isolated
             source: 4351b3d54eea13baf7d02c9866842552929d608d
             prepare: prepare-warning-navigation-ui.py
-            filters: --tests com.example.chatbar.validation.RepositoryRefreshNavigationHostUiTest
+            filters: --tests com.example.chatbar.validation.RepositoryRefreshNavigationHostUiTest.actualChatToCharacterSaveReturnsWithItsSeparateRefreshWarning
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key

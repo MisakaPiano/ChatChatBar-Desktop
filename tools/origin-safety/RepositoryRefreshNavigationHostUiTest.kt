@@ -38,7 +38,17 @@ class RepositoryRefreshNavigationHostUiTest {
     private val uncaught=Collections.synchronizedList(mutableListOf<Throwable>())
     private val proof get()=File("build/origin-safety-evidence").also{it.mkdirs()}
     private fun note(s:String){File(proof,"REFRESH_NAV.events").appendText(s+"\n")}
-    private fun awaitState(condition:()->Boolean){rule.waitUntil(20_000){Shadows.shadowOf(Looper.getMainLooper()).idle();condition()}}
+    private fun awaitState(condition:()->Boolean){
+        try {rule.waitUntil(20_000){Shadows.shadowOf(Looper.getMainLooper()).idle();condition()}}
+        catch(failure:Throwable){
+            runCatching{hierarchy("await-timeout")}
+            runCatching{File(proof,"REFRESH_NAV_TIMEOUT_STATE.json").writeText(buildJsonObject{
+                put("sessionIds",app.chatRepository.sessions.value.joinToString{it.id})
+                put("stack",failure.stackTraceToString())
+            }.toString())}
+            throw failure
+        }
+    }
     private fun hierarchy(label:String){File(proof,"REFRESH_NAV_$label.txt").writeText(rule.onRoot(useUnmergedTree=true).printToString())}
     @Before fun setup(){
         val base=ApplicationProvider.getApplicationContext<Application>()
