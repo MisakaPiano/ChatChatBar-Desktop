@@ -42,6 +42,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -117,6 +118,17 @@ class WorldBookEditViewModel(
     private val draftSessionId = routeDraftId.ifBlank { UUID.randomUUID().toString() }
     private var baseBook: WorldBook? = null
     private val entryOrigins = com.example.chatbar.domain.draft.WorldBookEditorOrigins()
+    private data class ImportedCharacterSections(
+        val cardId: String, val requestedIds: Set<String>, val unified: Boolean,
+        val rows: Map<Int, List<String>>
+    )
+    private var importedCharacterSections: ImportedCharacterSections? = null
+
+    private fun clearableCharacterText(
+        person: com.example.chatbar.data.local.entity.CharacterInfo, unified: Boolean
+    ): List<String> = listOf(person.id, person.name) + if (unified) listOf(person.unifiedInfo)
+        else listOf(person.appearance, person.clothing, person.abilities, person.habits,
+            person.background, person.relationships, person.speakingStyle)
     private val draftSnapshots = com.example.chatbar.domain.draft.EditorDraftSnapshots()
     private var loadedDraft: EditorDraft?
         get() = draftSnapshots.current
@@ -828,11 +840,13 @@ class WorldBookEditViewModel(
                 createdAt = now,
                 updatedAt = now
             )
+            val savingContext = currentCoroutineContext()
             try {
                 withContext(NonCancellable) {
                     val captured = entryOrigins.snapshot(book.entries.size)
                     val saved = repository.saveForEditor(book,
-                        captured.origins.takeIf { targetId != null })
+                        captured.origins.takeIf { targetId != null },
+                        checkCommitAllowed = { savingContext.ensureActive() })
                     check(entryOrigins.adoptPublished(saved.source, captured)) { "文件已保存但编辑来源已切换，请重新打开" }
                     _worldBook.value = saved.value
                     baseBook = saved.value
@@ -874,6 +888,15 @@ class WorldBookEditViewModel(
         val result = CharacterSectionImportPolicy.importIntoWorldBook(
             entries.toList(), selected, source.usesUnifiedCharacterInfo
         )
+        // The import policy skips blank names and repeated normalized names.
+        // Only rows actually imported may authorize a later destructive clear.
+        val importedRows = source.characters.withIndex()
+            .filter { it.value.id in characterIds && it.value.name.isNotBlank() }
+            .distinctBy { NamePolicy.normalize(it.value.name).lowercase() }
+        importedCharacterSections = ImportedCharacterSections(sourceCardId, characterIds.toSet(),
+            source.usesUnifiedCharacterInfo, importedRows.associate {
+                it.index to clearableCharacterText(it.value, source.usesUnifiedCharacterInfo)
+            })
         entryOrigins.appendedToSize(result.entries.size)
         entries.clear()
         entries.addAll(result.entries)
@@ -889,10 +912,21 @@ class WorldBookEditViewModel(
         viewModelScope.launch {
             val result = runCatching {
                 val source = characterRepository.getForEdit(sourceCardId) ?: error("原角色卡已不存在")
-                val cleared = CharacterSectionImportPolicy.clearWorldBookImportedSections(source.value, characterIds)
+                val imported = checkNotNull(importedCharacterSections) { "没有可核对的导入记录，请重新导入后再清空" }
+                check(imported.cardId == sourceCardId && imported.requestedIds == characterIds &&
+                    imported.rows.isNotEmpty() && imported.unified == source.value.usesUnifiedCharacterInfo &&
+                    imported.rows.all { (index, text) ->
+                        source.value.characters.getOrNull(index)?.let { clearableCharacterText(it, imported.unified) } == text
+                    }) { "已导入的人物信息发生变化，未清空；请重新导入并确认" }
+                val cleared = source.value.copy(characters = source.value.characters.mapIndexed { index, person ->
+                    if (index !in imported.rows) person
+                    else CharacterSectionImportPolicy.clearWorldBookImportedSections(
+                        source.value.copy(characters = listOf(person)), setOf(person.id)).characters.single()
+                })
                 characterRepository.saveWithItemOrigins(cleared.copy(updatedAt = System.currentTimeMillis()),
                     com.example.chatbar.data.local.EntityItemOrigins(source.source,
                         mapOf("/characters" to source.value.characters.indices.map { it })))
+                importedCharacterSections = null
                 _availableCharacterCards.value = characterRepository.getAll().filter { card ->
                     card.editMode == CharacterEditMode.STRUCTURED && card.characters.any { it.name.isNotBlank() }
                 }
@@ -1046,6 +1080,7 @@ class WorldBookEditViewModel(
         entries.clear()
         entries.addAll(book.entries)
         entryOrigins.reset(source, book.entries.size)
+        importedCharacterSections = null
     }
 
     private fun refreshChangeState() {
