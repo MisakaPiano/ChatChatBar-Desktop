@@ -13,12 +13,16 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: warning-assets-fixed8
-            source: 7b8ca6f2537a611dbbb8636ee26832ac0a6b0f0b
-            prepare: prepare-warning-sequence.py
-            filters: --tests com.example.chatbar.data.repository.CommittedOperationRefreshEntryHostTest --tests com.example.chatbar.data.repository.PostCommitRefreshWarningHostTest
-          - label: warning-nav-before1
-            source: 20fe81e2ee524caf050664069dbc1281a14f46e4
+          - label: postcommit-before-shared4
+            source: 062da6f1167e9eb1e6e2097d45baeefeef224fef
+            prepare: prepare-before4-shared.py
+            filters: --tests com.example.chatbar.data.repository.CommittedOperationRefreshEntryHostTest
+          - label: postcommit-fixed-shared31
+            source: 4351b3d54eea13baf7d02c9866842552929d608d
+            prepare: prepare-fixed31-shared.py
+            filters: --tests com.example.chatbar.data.repository.PublishedEntityCacheTest --tests com.example.chatbar.data.repository.RepositoryCachePublicationBoundaryTest --tests com.example.chatbar.data.repository.RepositoryInitialPublicationSnapshotTest --tests com.example.chatbar.data.repository.RepositoryPublicationCancellationTest --tests com.example.chatbar.data.repository.RepositoryPublicationEntryHostTest --tests com.example.chatbar.data.repository.RepositoryConditionalDeleteCancellationTest --tests com.example.chatbar.data.repository.RepositoryPublicationMutableInputTest --tests com.example.chatbar.data.repository.RepositoryDeletionFailureEntryHostTest --tests com.example.chatbar.data.repository.CommittedOperationRefreshEntryHostTest --tests com.example.chatbar.data.repository.PostCommitRefreshWarningHostTest
+          - label: warning-nav-fixed1
+            source: 4351b3d54eea13baf7d02c9866842552929d608d
             prepare: prepare-warning-navigation-ui.py
             filters: --tests com.example.chatbar.validation.RepositoryRefreshNavigationHostUiTest
     env:
