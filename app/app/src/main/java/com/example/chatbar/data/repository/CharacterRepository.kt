@@ -47,6 +47,14 @@ class CharacterRepository(private val storage: JsonFileStorage) {
         refreshCache()
     }
 
+    internal suspend fun getForEdit(id: String) = storage.loadEntityForEdit(
+        ENTITY_TYPE, id, CharacterCard.serializer()) { it.id }
+
+    internal suspend fun saveWithItemOrigins(card: CharacterCard, origins: com.example.chatbar.data.local.EntityItemOrigins) {
+        storage.saveEntityPreservingRepresentation(ENTITY_TYPE, card.id, card, CharacterCard.serializer(), origins) { it.id }
+        refreshCache()
+    }
+
     /** An explicit imported replacement must not inherit the previous object's opaque fields. */
     suspend fun replace(card: CharacterCard) {
         storage.saveEntity(ENTITY_TYPE, card.id, card, CharacterCard.serializer())

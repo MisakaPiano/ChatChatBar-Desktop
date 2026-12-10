@@ -28,15 +28,21 @@ internal object PreservedEntityJson {
     fun <T> rewriteWithRemappedItemIds(source: File, output: OutputStream, current: T, planned: T,
                     serializer: KSerializer<T>, json: Json,
                     remappedItemIds: Map<String, List<Pair<String, String>>>,
-                    materializeAbsentFields: Boolean = false, checkActive: () -> Unit = {}) {
+                    materializeAbsentFields: Boolean = false,
+                    itemOrigins: EntityItemOrigins? = null, checkActive: () -> Unit = {}) {
         checkActive()
+        if (itemOrigins != null) require(rawHash(source, checkActive) == itemOrigins.source.rawSha256) {
+            "编辑来源版本已变化，原记录已保留"
+        }
         val before = json.encodeToJsonElement(serializer, current)
         val after = json.encodeToJsonElement(serializer, planned)
         val node = Parser(source, json, checkActive).use { it.root(serializer.descriptor) }
         RandomAccessFile(source, "r").use { file ->
-            val render = Renderer(file, output, json, checkActive, remappedItemIds, materializeAbsentFields)
+            val render = Renderer(file, output, json, checkActive, remappedItemIds, materializeAbsentFields,
+                itemOrigins?.arrays.orEmpty())
             render.copy(0, node.start)
             render.value(node, serializer.descriptor, before, after)
+            render.requireAllOriginsUsed()
             render.copy(node.end, file.length())
         }
     }
@@ -71,6 +77,21 @@ internal object PreservedEntityJson {
     }
 
     private fun pointer(value: String) = value.replace("~", "~0").replace("/", "~1")
+
+    fun rawHash(source: File, checkActive: () -> Unit = {}): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(65536)
+        source.inputStream().buffered().use { input ->
+            while (true) {
+                checkActive()
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        checkActive()
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
 
     fun copyField(source: File, field: String, descriptor: SerialDescriptor,
                   output: OutputStream, json: Json, checkActive: () -> Unit = {}) {
@@ -249,8 +270,21 @@ internal object PreservedEntityJson {
     private class Renderer(val file: RandomAccessFile, val output: OutputStream, val json: Json,
                            val checkActive: () -> Unit = {},
                            val remappedItemIds: Map<String, List<Pair<String, String>>> = emptyMap(),
-                           val materializeAbsentFields: Boolean = false) {
+                           val materializeAbsentFields: Boolean = false,
+                           val itemOrigins: Map<String, List<Int?>> = emptyMap()) {
         private val buffer = ByteArray(65536)
+        private val usedOrigins = mutableSetOf<String>()
+        private val originAncestors = buildSet {
+            for (path in itemOrigins.keys) {
+                require(path.startsWith('/') && !path.endsWith('/')) { "条目来源路径无效" }
+                add(path)
+                var end = path.lastIndexOf('/')
+                while (end >= 0) { add(path.substring(0, end)); end = path.lastIndexOf('/', end - 1) }
+            }
+        }
+        fun requireAllOriginsUsed() {
+            require(usedOrigins == itemOrigins.keys) { "部分条目来源没有对应的已建模列表，原记录已保留" }
+        }
         fun copy(start: Long, end: Long) {
             file.seek(start); var remaining = end - start
             require(remaining >= 0)
@@ -266,7 +300,8 @@ internal object PreservedEntityJson {
             json.encodeToStream(JsonElement.serializer(), value, output)
         }
         fun value(node: Node, descriptor: SerialDescriptor, before: JsonElement?, after: JsonElement, path: String = "") {
-            if (before == after && (!materializeAbsentFields || (node.members == null && node.items == null))) {
+            if (path !in originAncestors && before == after &&
+                (!materializeAbsentFields || (node.members == null && node.items == null))) {
                 copy(node.start, node.end); return
             }
             if (node.members != null && before is JsonObject && after is JsonObject) {
@@ -277,7 +312,8 @@ internal object PreservedEntityJson {
                     if (key == null) { comma(); copy(member.keyStart, member.value.end); continue }
                     seen += key
                     val oldValue = before[key]; val newValue = after[key]
-                    if (oldValue == newValue && (!materializeAbsentFields || newValue == null)) {
+                    if (path + "/" + pointer(key) !in originAncestors &&
+                        oldValue == newValue && (!materializeAbsentFields || newValue == null)) {
                         comma(); copy(member.keyStart, member.value.end)
                     }
                     else if (newValue != null) {
@@ -294,6 +330,33 @@ internal object PreservedEntityJson {
                 require(node.items.size == before.size)
                 val itemDescriptor = descriptor.getElementDescriptor(0)
                 val remapping = remappedItemIds[path]
+                val origins = itemOrigins[path]
+                if (origins != null) {
+                    require(remapping == null && origins.size == after.size) { "条目来源数量或复制意图不一致" }
+                    val retained = origins.filterNotNull()
+                    require(retained.size == retained.distinct().size && retained.all { it in before.indices }) {
+                        "条目来源重复或越界，原记录已保留"
+                    }
+                    usedOrigins += path
+                    output.write('['.code)
+                    after.forEachIndexed { index, item ->
+                        if (index > 0) output.write(','.code)
+                        val from = origins[index]
+                        if (from == null) literal(item)
+                        else {
+                            val old = before[from]
+                            if (itemDescriptor.kind in listOf(StructureKind.CLASS, StructureKind.OBJECT) &&
+                                (0 until itemDescriptor.elementsCount).any { itemDescriptor.getElementName(it) == "id" }) {
+                                require((old as? JsonObject)?.get("id") == (item as? JsonObject)?.get("id")) {
+                                    "编辑条目不能借用其他身份的来源，原记录已保留"
+                                }
+                            }
+                            value(node.items[from], itemDescriptor, old, item, "$path/$index")
+                        }
+                    }
+                    output.write(']'.code)
+                    return
+                }
                 if (remapping != null) {
                     require(remapping.size == before.size && before.size == after.size)
                     output.write('['.code)

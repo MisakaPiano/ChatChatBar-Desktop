@@ -283,6 +283,21 @@ class JsonFileStorage(private val context: Context) {
         null
     }
 
+    internal suspend fun <T : Any> loadEntityForEdit(
+        entityType: String, id: String, serializer: KSerializer<T>, identityOf: (T) -> String
+    ): EntityEditRecord<T>? = mutexFor(entityType).withStorageAccess {
+        withContext(Dispatchers.IO) {
+            val caller = currentCoroutineContext()
+            val file = entityFile(entityType, id)
+            try {
+                val value = decodeStoredJson(file, serializer)
+                if (identityOf(value) != id) throw IOException("编辑来源身份不一致")
+                EntityEditRecord(value, EntityEditSource(entityType, id,
+                    PreservedEntityJson.rawHash(file) { caller.ensureActive() }))
+            } catch (_: NoSuchFileException) { null }
+        }
+    }
+
     internal suspend fun listEntityIdsUncached(entityType: String): List<String> =
         mutexFor(entityType).withStorageAccess {
             withContext(Dispatchers.IO) {
@@ -333,7 +348,8 @@ class JsonFileStorage(private val context: Context) {
         file: File, entity: T, serializer: KSerializer<T>, representationFrom: T? = null,
         representationFile: File = file, checkActive: () -> Unit = {},
         remappedItemIds: Map<String, List<Pair<String, String>>> = emptyMap(),
-        preserveAllUnowned: Boolean = false
+        preserveAllUnowned: Boolean = false,
+        itemOrigins: EntityItemOrigins? = null
     ) {
         // Android's backup rules exclude the settings file and its interrupted writes.
         val stagingDir = if (file.name == "app_settings.json" && file.parentFile?.name == ENTITIES_DIR) {
@@ -344,7 +360,8 @@ class JsonFileStorage(private val context: Context) {
             tempFile.outputStream().buffered().use { output ->
                 if (representationFrom == null) json.encodeToStream(serializer, entity, output)
                 else PreservedEntityJson.rewriteWithRemappedItemIds(representationFile, output, representationFrom,
-                    entity, serializer, json, remappedItemIds, materializeAbsentFields = true, checkActive = checkActive)
+                    entity, serializer, json, remappedItemIds, materializeAbsentFields = true,
+                    itemOrigins = itemOrigins, checkActive = checkActive)
             }
             if (representationFrom != null) {
                 val staged = tempFile.inputStream().buffered().use { json.decodeFromStream(serializer, it) }
@@ -509,8 +526,12 @@ class JsonFileStorage(private val context: Context) {
     @OptIn(ExperimentalSerializationApi::class)
     internal suspend fun <T : Any> saveEntityPreservingRepresentation(
         entityType: String, id: String, entity: T, serializer: KSerializer<T>,
+        itemOrigins: EntityItemOrigins? = null,
         identityOf: (T) -> String
-    ) = mutateEntities(entityType, changedIds = { setOf(id) }) {
+    ) {
+      // Freeze caller-owned lists before waiting for the storage lock.
+      val origins = itemOrigins?.snapshot()
+      mutateEntities(entityType, changedIds = { setOf(id) }) {
         withContext(Dispatchers.IO) {
             val caller = currentCoroutineContext()
             caller.ensureActive()
@@ -527,8 +548,13 @@ class JsonFileStorage(private val context: Context) {
             if (current != null && identityOf(current) != id) {
                 throw IOException("原记录身份与待编辑对象不一致，未修改文件")
             }
+            if (origins != null && (current == null || origins.source.entityType != entityType ||
+                    origins.source.id != id)) {
+                throw IOException("编辑来源不存在或不属于当前记录，未修改文件")
+            }
             try {
                 writeJsonFile(file, entity, serializer, representationFrom = current,
+                    itemOrigins = origins,
                     checkActive = { caller.ensureActive() })
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
@@ -538,6 +564,7 @@ class JsonFileStorage(private val context: Context) {
             val flow = getCacheFlow<T>(entityType)
             flow.value = flow.value + (id to entity)
         }
+      }
     }
 
     /**

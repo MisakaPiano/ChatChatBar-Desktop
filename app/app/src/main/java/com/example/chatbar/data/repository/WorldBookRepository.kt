@@ -46,6 +46,15 @@ class WorldBookRepository(private val storage: JsonFileStorage) {
         refreshCache()
     }
 
+    internal suspend fun getForEdit(id: String) = storage.loadEntityForEdit(
+        ENTITY_TYPE, id, WorldBook.serializer()) { it.id }
+
+    internal suspend fun saveWithItemOrigins(book: WorldBook, origins: com.example.chatbar.data.local.EntityItemOrigins) {
+        storage.saveEntityPreservingRepresentation(ENTITY_TYPE, book.id,
+            book.copy(updatedAt = System.currentTimeMillis()), WorldBook.serializer(), origins) { it.id }
+        refreshCache()
+    }
+
     /** Explicit replacement/recovery is separate from editing an existing representation. */
     suspend fun replace(book: WorldBook) {
         storage.saveEntity(ENTITY_TYPE, book.id, book.copy(updatedAt = System.currentTimeMillis()), WorldBook.serializer())
