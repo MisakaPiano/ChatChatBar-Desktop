@@ -1,6 +1,7 @@
 from pathlib import Path
 import subprocess, hashlib, shutil, json, sys
 expected = sys.argv[1]
+filters = sys.argv[2] if len(sys.argv) > 2 else ''
 assert subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip() == expected
 before = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in Path('app/app/src/main').rglob('*.kt')}
 names = ['BackupStudioProjectionTest']
@@ -14,7 +15,7 @@ for name in names:
     shutil.copyfile(src, dst)
 with Path('app/app/build.gradle.kts').open('a') as f:
     f.write('\ntasks.withType<org.gradle.api.tasks.testing.Test>().configureEach { maxHeapSize = "2g"; systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2"); testLogging { events("started", "passed", "failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL } }\n')
-if len(names) > 1:
+if 'BackupStudioProjectionAdmissionTest' in filters:
     sdk = Path('tools/origin-safety/configure-host-sdk.py')
     exec(compile(sdk.read_text(), str(sdk), 'exec'))
 assert all(hashlib.sha256(Path(p).read_bytes()).hexdigest() == h for p, h in before.items())

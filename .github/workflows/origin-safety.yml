@@ -13,7 +13,7 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: studio-projection-baseline-design4
+          - label: studio-projection-baseline-design4-pure
             source: 1848abb7596cc1cfd31010334b8b274da0859d13
             prepare: prepare-studio-projection.py
             filters: --tests com.example.chatbar.domain.backup.BackupStudioProjectionTest.designCurrentLongSettingNamesRemainOpaque --tests com.example.chatbar.domain.backup.BackupStudioProjectionTest.designConversationLongSettingNamesRemainOpaque --tests com.example.chatbar.domain.backup.BackupStudioProjectionTest.designCurrentSameLengthUnrelatedTextStillExports --tests com.example.chatbar.domain.backup.BackupStudioProjectionTest.designConversationSameLengthUnrelatedTextStillExports
@@ -29,7 +29,7 @@ jobs:
           git checkout --detach ${{ matrix.source }}
           mkdir -p tools
           cp -R "$RUNNER_TEMP/origin-safety" tools/
-          python3 tools/origin-safety/${{ matrix.prepare }} '${{ matrix.source }}'
+          python3 tools/origin-safety/${{ matrix.prepare }} '${{ matrix.source }}' '${{ matrix.filters }}'
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
