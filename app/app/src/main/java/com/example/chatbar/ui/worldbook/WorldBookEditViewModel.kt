@@ -120,6 +120,7 @@ class WorldBookEditViewModel(
     private var baseBook: WorldBook? = null
     private var baseUnownedHash: String? = null
     private var draftRevision = 0L
+    private var editorStateWritePending = false
     private val entryOrigins = com.example.chatbar.domain.draft.WorldBookEditorOrigins()
     private data class ImportedCharacterRow(val index: Int, val text: List<String>, val witness: String)
     private data class ImportedCharacterSections(
@@ -807,6 +808,7 @@ class WorldBookEditViewModel(
                 hasLocalChanges = false
                 hasUnsavedDraftChanges = false
                 entryModalState = null
+                editorStateWritePending = false
                 restoreDraft = null
                 restoreConflict = false
                 draftError = null
@@ -898,6 +900,7 @@ class WorldBookEditViewModel(
                     // Never temporarily clear a newer revision's exit protection.
                     hasLocalChanges = draftRevision != saveRevision
                     hasUnsavedDraftChanges = hasLocalChanges
+                    if (!hasLocalChanges) editorStateWritePending = false
                     draftError = try {
                         draftSnapshots.remove(draftRepository, restoreDraft ?: ignoredDraft)
                         ignoredDraft = null
@@ -1082,6 +1085,9 @@ class WorldBookEditViewModel(
     fun scheduleDraftSave() = scheduleDraftStateSave(persistEditorState = false)
 
     private fun scheduleDraftStateSave(persistEditorState: Boolean) {
+        // A later no-op scheduling call cannot erase an explicit Cancel that
+        // still needs to replace the last persisted openModalState.
+        if (persistEditorState) editorStateWritePending = true
         draftRevision++
         if (!draftReady || restoreDraft != null) return
         if (_isSaving.value) {
@@ -1092,13 +1098,13 @@ class WorldBookEditViewModel(
             return
         }
         refreshChangeState()
-        if (!hasLocalChanges && !persistEditorState) {
+        if (!hasLocalChanges && !editorStateWritePending) {
             hasUnsavedDraftChanges = false
             draftJob?.cancel()
             return
         }
         // Protect Back until a requested modal cancellation is actually saved.
-        if (persistEditorState) hasLocalChanges = true
+        if (editorStateWritePending) hasLocalChanges = true
         hasUnsavedDraftChanges = true
         draftJob?.cancel()
         draftJob = viewModelScope.launch {
@@ -1148,6 +1154,7 @@ class WorldBookEditViewModel(
                 draftError = null
                 val current = request?.isActive != false && draftRevision == revision
                 if (current) {
+                    editorStateWritePending = false
                     hasUnsavedDraftChanges = false
                     refreshChangeState()
                 }
