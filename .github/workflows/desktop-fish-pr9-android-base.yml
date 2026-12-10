@@ -1,0 +1,89 @@
+name: Reproduce PR9 Android package assertion on exact pre-Fish base
+on:
+  push:
+    branches: [codex/desktop-fish-pr9-ci-base-20261210]
+    paths:
+      - .github/workflows/desktop-fish-pr9-android-base.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fixed-base-android-method:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install matching Android SDK packages
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Bind exact unchanged pre-Fish source and original Android method
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/pr9-android-base"
+          mkdir "$evidence"
+          printf 'ANDROID_BASE_EVIDENCE=%s\n' "$evidence" >> "$GITHUB_ENV"
+          git rev-parse HEAD > "$evidence/control-source.txt"
+          git checkout --detach f74905aa188f8a6971a5790428c69141c688a937
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, subprocess
+          base='f74905aa188f8a6971a5790428c69141c688a937'
+          head='a0318c4ad7f3ee820b75a9d3e50d448a7c9daf06'
+          test='app/app/src/test/java/com/example/chatbar/domain/card/CharacterCardPackageTest.kt'
+          model='app/sharedCore/src/main/kotlin/com/example/chatbar/domain/card/CardTransferModels.kt'
+          run=lambda *a: subprocess.check_output(['git',*a],text=True).strip()
+          assert run('rev-parse','HEAD')==base
+          assert run('status','--porcelain')==''
+          evidence=pathlib.Path(os.environ['RUNNER_TEMP'])/'pr9-android-base'
+          blobs={}
+          for path in [test,model]:
+              blobs[path]={rev:run('rev-parse',rev+':'+path) for rev in [base,head]}
+              assert len(set(blobs[path].values()))==1
+          raw=pathlib.Path(test).read_bytes()
+          assert raw==subprocess.check_output(['git','show',base+':'+test])
+          (evidence/'original-test-source.kt').write_bytes(raw)
+          (evidence/'identity.json').write_text(json.dumps(dict(base=base,baseTree=run('rev-parse',base+'^{tree}'),comparisonPrHead=head,control=os.environ['GITHUB_SHA'],method='com.example.chatbar.domain.card.CharacterCardPackageTest.packageContainsPortableResourcesOnly',blobs=blobs,testSourceSha256=hashlib.sha256(raw).hexdigest(),testOrProductEdits=False),indent=2),encoding='utf-8')
+          PY
+      - name: Execute only the original Android method and retain its real failure
+        shell: bash
+        working-directory: app
+        run: |
+          set -euo pipefail
+          set +e
+          bash ./gradlew :app:testDebugUnitTest --tests 'com.example.chatbar.domain.card.CharacterCardPackageTest.packageContainsPortableResourcesOnly' --rerun-tasks --no-build-cache --no-daemon --stacktrace > "$ANDROID_BASE_EVIDENCE/original.log" 2>&1
+          result=$?
+          set -e
+          printf '%s\n' "$result" > "$ANDROID_BASE_EVIDENCE/original-exit.txt"
+          cp app/build/test-results/testDebugUnitTest/TEST-com.example.chatbar.domain.card.CharacterCardPackageTest.xml "$ANDROID_BASE_EVIDENCE/original.xml"
+          python3 - <<'PY'
+          import json, os, pathlib, subprocess, xml.etree.ElementTree as E
+          evidence=pathlib.Path(os.environ['ANDROID_BASE_EVIDENCE'])
+          x=E.parse(evidence/'original.xml').getroot()
+          totals={k:int(x.get(k,0)) for k in ['tests','failures','errors','skipped']}
+          assert totals==dict(tests=1,failures=1,errors=0,skipped=0),totals
+          assert (evidence/'original-exit.txt').read_text().strip()=='1'
+          case=x.find('testcase')
+          assert case.get('name')=='packageContainsPortableResourcesOnly'
+          failure=case.find('failure')
+          assert failure.get('type')=='java.lang.AssertionError'
+          assert 'CharacterCardPackageTest.kt:43' in (failure.text or '')
+          assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()=='f74905aa188f8a6971a5790428c69141c688a937'
+          subprocess.run(['git','diff','--exit-code','f74905aa188f8a6971a5790428c69141c688a937','--','app/src','sharedCore/src'],check=True)
+          (evidence/'result.json').write_text(json.dumps(dict(status='EXPECTED_PREEXISTING_FAILURE_REPRODUCED',gradleExit=1,base='f74905aa188f8a6971a5790428c69141c688a937',testClass=x.get('name'),method=case.get('name'),totals=totals,failureType=failure.get('type'),failureMessage=failure.get('message'),failureSite='CharacterCardPackageTest.kt:43',testOrProductEdits=False,notProductTestPass=True),indent=2),encoding='utf-8')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr9-exact-base-android-package-method
+          path: ${{ runner.temp }}/pr9-android-base/
+          if-no-files-found: error
