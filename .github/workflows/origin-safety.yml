@@ -13,14 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: r02-baseline-incoming-guard-16
-            source: 1848abb7596cc1cfd31010334b8b274da0859d13
+          - label: r02-fixed-final-eighteen-and-normal
+            source: 565fdc09ef53cfa3ff10bac993cdacbaed7c7f51
             prepare: prepare-declared-identity.py
-            filters: --tests com.example.chatbar.domain.backup.BackupDeclaredIdentityEntryHostTest
-          - label: r02-first-candidate-package-regression
-            source: 5eaeaa6931c733eee016173aba36870c32b591a5
-            prepare: prepare-declared-identity.py
-            filters: --tests com.example.chatbar.domain.backup.BackupDeclaredIdentityEntryHostTest.packagedPlayerReferencesAgreeWithTheRestoredHeaderAndCard
+            filters: --tests com.example.chatbar.domain.backup.BackupDeclaredIdentityEntryHostTest --tests com.example.chatbar.domain.backup.BackupMergeEngineTest --tests com.example.chatbar.domain.backup.CharacterParticipationBackupIdentityTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
