@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: final-guarded20
-            source: 276d7823430939c8f2a6f51ee9dcd420d15d2d97
-            prepare: prepare-publication-final.py
-            filters: --tests com.example.chatbar.data.repository.RepositoryPublicationCancellationTest --tests com.example.chatbar.data.repository.RepositoryInitialPublicationSnapshotTest --tests com.example.chatbar.data.repository.RepositoryCachePublicationBoundaryTest --tests com.example.chatbar.data.repository.RepositoryPublicationEntryHostTest --tests com.example.chatbar.data.repository.PublishedEntityCacheTest --tests com.example.chatbar.data.repository.RepositoryConditionalDeleteCancellationTest
+          - label: mutable-input-only
+            source: 9e9349a0802d98f674943169312feb3a844c0cd8
+            prepare: prepare-publication-mutable-input.py
+            filters: --tests com.example.chatbar.data.repository.RepositoryPublicationMutableInputTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
