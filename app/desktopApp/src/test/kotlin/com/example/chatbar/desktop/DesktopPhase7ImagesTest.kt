@@ -162,7 +162,8 @@ class DesktopPhase7ImagesTest {
         val controller = c.createTypedTransferController(picker)
         controller.beginCoverExport(card.id)
         val draft = assertNotNull(controller.state.value.coverExport)
-        controller.finishCoverExport(draft, CharacterCardPngExportOptions(sizePx = 1024), png(Color.BLUE))
+        controller.finishCoverExport(draft, CharacterCardPngExportOptions(sizePx = 1024), png(Color.BLUE),
+            compatibility = CharacterCardExportCompatibility.OFFICIAL_V9)
         assertNull(controller.state.value.error)
         val output = Files.readAllBytes(destination)
         val raw = String(java.util.Base64.getDecoder().decode(assertNotNull(
