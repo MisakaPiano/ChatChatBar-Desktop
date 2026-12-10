@@ -3,13 +3,13 @@ import subprocess,hashlib,shutil,json,sys
 expected=sys.argv[1]
 assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()==expected
 before={str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in Path('app/app/src/main').rglob('*.kt')}
-tests={'PresetIdentitySelectionTest':'domain/card'}
+tests={'PresetDependencyIdentityBoundaryTest':'domain/card'}
 for name,package in tests.items():
  src=Path('tools/origin-safety')/(name+'.kt');dst=Path('app/app/src/test/java/com/example/chatbar')/package/(name+'.kt')
  dst.parent.mkdir(parents=True,exist_ok=True)
  if dst.exists(): assert dst.read_bytes()==src.read_bytes(),str(dst)
  else: shutil.copyfile(src,dst)
-for name in ['card.json','world.json','other.json','same-name-other.json']:
+for name in ['card.json','world.json','other.json','same-name-other.json','same-id-other.json','collision-card.json','blank-card.json']:
  src=Path('tools/origin-safety/preset-samples')/name
  dst=Path('app/app/src/test/resources/pr27/source-review')/name
  dst.parent.mkdir(parents=True,exist_ok=True)
