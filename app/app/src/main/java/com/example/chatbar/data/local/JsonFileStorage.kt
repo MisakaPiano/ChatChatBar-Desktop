@@ -331,7 +331,8 @@ class JsonFileStorage(private val context: Context) {
     @OptIn(ExperimentalSerializationApi::class)
     private fun <T : Any> writeJsonFile(
         file: File, entity: T, serializer: KSerializer<T>, representationFrom: T? = null,
-        itemOrigins: EntityItemOrigins? = null, checkActive: () -> Unit = {}
+        itemOrigins: EntityItemOrigins? = null, stagedSource: (File) -> Unit = {},
+        checkActive: () -> Unit = {}
     ) {
         // Android's backup rules exclude the settings file and its interrupted writes.
         val stagingDir = if (file.name == "app_settings.json" && file.parentFile?.name == ENTITIES_DIR) {
@@ -349,6 +350,7 @@ class JsonFileStorage(private val context: Context) {
                 val staged = tempFile.inputStream().buffered().use { json.decodeFromStream(serializer, it) }
                 if (staged != entity) throw IOException("扩展字段保全后的已建模数据不一致，原记录未修改")
             }
+            stagedSource(tempFile)
             checkActive()
             SaveSlotRestoreJournal.captureEntityChange(file)
             checkActive()
@@ -403,10 +405,12 @@ class JsonFileStorage(private val context: Context) {
     @OptIn(ExperimentalSerializationApi::class)
     internal suspend fun <T : Any> saveEntityPreservingRepresentation(
         entityType: String, id: String, entity: T, serializer: KSerializer<T>,
-        itemOrigins: EntityItemOrigins? = null, identityOf: (T) -> String
-    ) = withContext(Dispatchers.IO) {
+        itemOrigins: EntityItemOrigins? = null, checkCommitAllowed: () -> Unit = {},
+        identityOf: (T) -> String
+    ): EntityEditRecord<T> = withContext(Dispatchers.IO) {
         val caller = currentCoroutineContext()
-        caller.ensureActive()
+        fun checkActive() { caller.ensureActive(); checkCommitAllowed() }
+        checkActive()
         val origins = itemOrigins?.snapshot()
         // Freeze mutable caller-owned lists on IO, before waiting for the type lock.
         val planned = try {
@@ -418,7 +422,7 @@ class JsonFileStorage(private val context: Context) {
             throw IOException("无法冻结编辑计划及其来源，未修改文件", error)
         }
         mutateEntities(entityType, changedIds = { setOf(id) }) {
-            caller.ensureActive()
+            checkActive()
             require(identityOf(planned) == id)
             val file = entityFile(entityType, id)
             val current = try { decodeStoredJson(file, serializer) }
@@ -430,8 +434,14 @@ class JsonFileStorage(private val context: Context) {
             if (current != null && identityOf(current) != id) throw IOException("原记录身份与待编辑对象不一致，未修改文件")
             if (origins != null && (current == null || origins.source.entityType != entityType || origins.source.id != id))
                 throw IOException("编辑来源不存在或不属于当前记录，未修改文件")
+            // Hash the staged bytes before publishing, while holding the same
+            // record lock. A later read could identify another writer's version.
+            var publishedSource: EntityEditSource? = null
             try {
-                writeJsonFile(file, planned, serializer, current, origins) { caller.ensureActive() }
+                writeJsonFile(file, planned, serializer, current, origins,
+                    stagedSource = { staged -> publishedSource = EntityEditSource(entityType, id,
+                        PreservedEntityJson.rawHash(staged, ::checkActive)) },
+                    checkActive = ::checkActive)
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 if (error is IOException) throw error
@@ -439,6 +449,7 @@ class JsonFileStorage(private val context: Context) {
             }
             val flow = getCacheFlow<T>(entityType)
             flow.value = flow.value + (id to planned)
+            EntityEditRecord(planned, checkNotNull(publishedSource))
         }
     }
 

@@ -57,6 +57,17 @@ class WorldBookRepository(private val storage: JsonFileStorage) {
         refreshCache()
     }
 
+    internal suspend fun saveForEditor(
+        book: WorldBook, origins: com.example.chatbar.data.local.EntityItemOrigins?,
+        checkCommitAllowed: () -> Unit = {}
+    ): com.example.chatbar.data.local.EntityEditRecord<WorldBook> {
+        val saved = storage.saveEntityPreservingRepresentation(ENTITY_TYPE, book.id,
+            book.copy(updatedAt = System.currentTimeMillis()), WorldBook.serializer(),
+            origins, checkCommitAllowed) { it.id }
+        refreshCache()
+        return saved
+    }
+
     suspend fun delete(id: String) {
         storage.deleteEntity<WorldBook>(ENTITY_TYPE, id)
         refreshCache()
