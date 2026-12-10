@@ -13,10 +13,14 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: fixed
-            source: 2cd6253fff5889d62f6a3559ae3064f1fc4a5706
-            prepare: prepare-origin-witness.py
-            filters: --tests com.example.chatbar.data.repository.WorldBookHotSourceHostTest
+          - label: old-target
+            source: 0ac4cc7449b3c24ea6176b156feaee4bc7663f38
+            prepare: prepare-origin-target.py
+            filters: --tests com.example.chatbar.data.repository.WorldBookOriginTargetHostTest
+          - label: retained-initial
+            source: 9a721c9448858a855051eb095c88bebcff9cf3e7
+            prepare: prepare-retained-all.py
+            filters: --tests com.example.chatbar.data.repository.WorldBookHotSourceHostTest --tests com.example.chatbar.data.repository.WorldBookOriginTargetHostTest --tests com.example.chatbar.data.repository.WorldBookRetainedSourceHostTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -55,7 +59,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: hot-source-initial-original
+          name: hot-source-boundaries-${{ matrix.label }}-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/test-results/testDebugUnitTest/
