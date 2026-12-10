@@ -290,4 +290,41 @@ class WorldBookDraftPostCommitHostTest {
             assertEquals("First",reopened.entryModalState!!.content)
         }finally{observer.cancel();runBlocking{observer.join()}}
     }
+    @Test fun disposingTheVmAtRealPublicationDoesNotRestartAWriterOrDiscardItsCommit() {
+        seed();val bytes=bookFile.readBytes();val vm=editor()
+        val storage=app.worldBookRepository.javaClass.getDeclaredField("storage").apply{isAccessible=true}.get(app.worldBookRepository) as JsonFileStorage
+        val publications=java.util.concurrent.CopyOnWriteArrayList<String>();val failures=java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+        val first=java.util.concurrent.atomic.AtomicBoolean(true);val scope=CoroutineScope(Dispatchers.Unconfined+Job())
+        val parent=vm.viewModelScope.coroutineContext[Job]!!
+        val observer=scope.launch {
+            storage.observeAll("edit_drafts",com.example.chatbar.data.local.entity.EditorDraft.serializer()).collect { values ->
+                val saved=values.firstOrNull{it.id=="world_book_w"} ?: return@collect
+                val rawModal=saved.openModalState ?: return@collect
+                publications.add(json.parseToJsonElement(rawModal).jsonObject.getValue("content").jsonPrimitive.content)
+                if(first.compareAndSet(true,false)) try {
+                    assertTrue(draftFile.exists())
+                    runBlocking(Dispatchers.Main.immediate) {
+                        assertNull(vm.draftSavedAt)
+                        vm.updateEntryDialog(vm.entryModalState!!.copy(content="First"))
+                        vm.viewModelScope.cancel()
+                    }
+                }catch(error:Throwable){failures.add(error)}
+            }
+        }
+        try {
+            vm.openEntryDialog(0);vm.updateEntryDialog(vm.entryModalState!!.copy(content="Committed before VM disposal"))
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(700))
+            drive{parent.isCompleted||failures.isNotEmpty()}
+            assertTrue("Dispose callback precondition failed: ${failures.firstOrNull()}",failures.isEmpty());assertTrue(parent.isCancelled)
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(2000))
+            assertEquals(listOf("Committed before VM disposal"),publications.toList());assertTrue(parent.children.none())
+            val disk=json.parseToJsonElement(draftFile.readText()).jsonObject.getValue("openModalState").jsonPrimitive.content
+            assertEquals("Committed before VM disposal",json.parseToJsonElement(disk).jsonObject.getValue("content").jsonPrimitive.content)
+            val warm=runBlocking{app.editorDraftRepository.getAll().single()}
+            assertEquals(disk,warm.openModalState);assertArrayEquals(bytes,bookFile.readBytes())
+            assertEquals(listOf("left","right"),owners(payload()))
+            val reopened=editor();reopened.restoreDraft?.let{reopened.restoreDraft()}
+            assertEquals("Committed before VM disposal",reopened.entryModalState!!.content)
+        }finally{scope.cancel();runBlocking{observer.join()}}
+    }
 }
