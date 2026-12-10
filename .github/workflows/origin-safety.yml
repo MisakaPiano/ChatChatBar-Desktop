@@ -13,10 +13,14 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: warning-sequence8
-            source: 74f7bdba0e082048c490cb1b0bf6672f47adea54
+          - label: warning-assets-fixed8
+            source: 7b8ca6f2537a611dbbb8636ee26832ac0a6b0f0b
             prepare: prepare-warning-sequence.py
             filters: --tests com.example.chatbar.data.repository.CommittedOperationRefreshEntryHostTest --tests com.example.chatbar.data.repository.PostCommitRefreshWarningHostTest
+          - label: warning-nav-before1
+            source: 20fe81e2ee524caf050664069dbc1281a14f46e4
+            prepare: prepare-warning-navigation-ui.py
+            filters: --tests com.example.chatbar.validation.RepositoryRefreshNavigationHostUiTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
