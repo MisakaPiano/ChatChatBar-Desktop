@@ -63,6 +63,26 @@ class BackupStudioProjectionTest {
     @Test fun knownUndoOmittedCardAndGlobalModelHaveTheExistingProjection() = known(true, false)
     @Test fun knownUndoSelectedCardAndGlobalModelKeepTheirBinding() = known(true, true)
 
+    @Test fun knownDraftDesignModelFallbackStillFollowsTheSelectedGlobalOption() = knownFallback(false)
+    @Test fun knownUndoDesignModelFallbackStillFollowsTheSelectedGlobalOption() = knownFallback(true)
+
+    private fun knownFallback(undo: Boolean) {
+        for (includeGlobal in listOf(false, true)) {
+            val root = fixture()
+            val name = if (undo) "novelai_studio_history_undo" else "novelai_studio_draft"
+            val original = draft().copy(aiDesignModelId = null)
+            write(root, "entities/$name.json", if (undo) backupJson.encodeToString(NovelAiStudioUndoDraft(original))
+                else backupJson.encodeToString(original))
+            val out = roundTrip(root, AppBackupSelection(studioSettings = true,
+                globalOptions = if (includeGlobal) setOf("defaultModelId") else emptySet()))
+            val stored = json(out, name)
+            val copied = backupJson.decodeFromJsonElement<NovelAiStudioDraft>(if (undo) stored.getValue("draft") else stored)
+            assertEquals(original.copy(importedCharacterCardId = null, followDefaultNovelAiImageModel = false,
+                aiDesignModelId = if (includeGlobal) null else "default-chat"), copied)
+            assertTrue(File(out, "entities/model_configs/default-chat.json").isFile)
+        }
+    }
+
     private fun known(undo: Boolean, include: Boolean) {
         val root = fixture()
         val name = if (undo) "novelai_studio_history_undo" else "novelai_studio_draft"
