@@ -1,4 +1,4 @@
-name: R07 WorldBook source authority and preservation controls
+name: R09 draft asset alias materialization
 on:
   push:
     branches: [validation/android-raw-origin-safety-20261210]
@@ -13,14 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: r07-before-complete-draft-fields1
-            source: 67bcd3ba4c9fddd7b14611dd3c516c052004bdd4
-            prepare: prepare-r07-selected.py
-            filters: --tests com.example.chatbar.data.repository.R07DraftLastGoodFieldsTest
-          - label: r07-after-complete-draft-fields1
-            source: 8bd963611d095c5c5c917509b0656cebfe3ffb27
-            prepare: prepare-r07-selected.py
-            filters: --tests com.example.chatbar.data.repository.R07DraftLastGoodFieldsTest
+          - label: before-r09-alias8
+            source: 1848abb7596cc1cfd31010334b8b274da0859d13
+            prepare: prepare-r09-host.py
+            filters: --tests com.example.chatbar.domain.draft.R09DraftMaterializationTest --tests com.example.chatbar.domain.draft.R09CharacterAliasSaveHostTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -59,7 +55,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: r07-${{ matrix.label }}-original
+          name: r09-${{ matrix.label }}-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/r07-evidence/
