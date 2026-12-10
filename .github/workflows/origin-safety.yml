@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: warning-nav-counter1-isolated
-            source: 4351b3d54eea13baf7d02c9866842552929d608d
-            prepare: prepare-warning-navigation-ui.py
-            filters: --tests com.example.chatbar.validation.RepositoryRefreshNavigationHostUiTest.actualChatToCharacterSaveReturnsWithItsSeparateRefreshWarning
+          - label: pr26-consumed-target-before1
+            source: 641ce48f74ced3091ee453c3a5df989a6f9d74dd
+            prepare: prepare-restoration-ui.py
+            filters: --tests com.example.chatbar.validation.ChatSearchRestorationHostUiTest.consumedInitialTargetDoesNotReplaceTheLaterBookmarkAfterStateRestore
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -55,7 +55,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: publication-${{ matrix.label }}-original
+          name: pr26-${{ matrix.label }}-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/test-results/testDebugUnitTest/
