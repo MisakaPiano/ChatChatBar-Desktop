@@ -1,4 +1,4 @@
-name: R09 draft asset alias materialization
+name: R08 registered media owner shape admission
 on:
   push:
     branches: [validation/android-raw-origin-safety-20261210]
@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: after-r09-alias8
-            source: f629cfc4ec04af0984c11fe7663865bd27f73453
-            prepare: prepare-r09-host.py
-            filters: --tests com.example.chatbar.domain.draft.R09DraftMaterializationTest --tests com.example.chatbar.domain.draft.R09CharacterAliasSaveHostTest
+          - label: before-r08-owner6
+            source: 1848abb7596cc1cfd31010334b8b274da0859d13
+            prepare: prepare-r08-host.py
+            filters: --tests com.example.chatbar.domain.backup.R08MediaOwnerShapeTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -55,7 +55,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: r09-${{ matrix.label }}-original
+          name: r08-${{ matrix.label }}-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/r07-evidence/
