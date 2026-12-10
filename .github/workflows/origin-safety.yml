@@ -1,4 +1,4 @@
-name: Declared identity capture boundary
+name: R07 ordinary save intent and raw preservation
 on:
   push:
     branches: [validation/android-raw-origin-safety-20261210]
@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: pr30-after-extra3
-            source: 311ce557533cd2e5f50752c688ff470c084af7ee
-            prepare: prepare-pr30-capture.py
-            filters: --tests com.example.chatbar.domain.backup.BackupDeclaredIdentityEntryHostTest.captureExtra*
+          - label: ordinary-save-core20
+            source: 279aca3a1fd760cc4ee33aee14f528e47ee48852
+            prepare: prepare-r07-ordinary-save.py
+            filters: --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.ordinary* --tests com.example.chatbar.data.repository.RepositoryRawSaveIntentTest --tests com.example.chatbar.data.local.PreservedEntityJsonTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -55,8 +55,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: capture-${{ matrix.label }}-original
+          name: r07-${{ matrix.label }}-original
           path: |
             app/app/build/origin-safety-evidence/
+            app/app/build/r07-evidence/
             app/app/build/test-results/testDebugUnitTest/
             app/app/build/reports/tests/testDebugUnitTest/
