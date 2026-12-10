@@ -13,8 +13,8 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: pr30-before-extra3
-            source: c84f3330d1dc50e985264c81bb486b408c54b448
+          - label: pr30-after-extra3
+            source: 311ce557533cd2e5f50752c688ff470c084af7ee
             prepare: prepare-pr30-capture.py
             filters: --tests com.example.chatbar.domain.backup.BackupDeclaredIdentityEntryHostTest.captureExtra*
     env:
