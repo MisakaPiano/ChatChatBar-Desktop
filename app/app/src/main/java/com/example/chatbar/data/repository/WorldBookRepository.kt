@@ -1,6 +1,10 @@
 package com.example.chatbar.data.repository
 
 import com.example.chatbar.data.local.JsonFileStorage
+import com.example.chatbar.data.local.EntityEditRecord
+import com.example.chatbar.data.local.EntityEditSource
+import com.example.chatbar.data.local.EntityItemOrigins
+import com.example.chatbar.data.local.worldBookEditPayload
 import com.example.chatbar.data.local.entity.WorldBook
 import kotlinx.coroutines.flow.Flow
 import java.io.IOException
@@ -44,7 +48,7 @@ class WorldBookRepository(private val storage: JsonFileStorage) {
     }
 
     internal suspend fun getForEdit(id: String) = storage.loadEntityForEdit(
-        ENTITY_TYPE, id, WorldBook.serializer()) { it.id }
+        ENTITY_TYPE, id, WorldBook.serializer(), captureUnownedFingerprint = true) { it.id }
 
     internal suspend fun saveWithItemOrigins(book: WorldBook, origins: com.example.chatbar.data.local.EntityItemOrigins) =
         saveForEditor(book, origins)
@@ -57,12 +61,47 @@ class WorldBookRepository(private val storage: JsonFileStorage) {
     ): com.example.chatbar.data.local.EntityEditRecord<WorldBook> {
         val saved = storage.saveEntityPreservingRepresentation(ENTITY_TYPE, book.id,
             book.copy(updatedAt = System.currentTimeMillis()), WorldBook.serializer(), origins, projection::published,
-            checkCommitAllowed = checkCommitAllowed) { it.id }
+            checkCommitAllowed = checkCommitAllowed, captureUnownedFingerprint = true) { it.id }
         // All regular repository mutations synchronously maintain this projection.
         // First use still loads the rest of the collection; a warm tracked save
         // returns its exact commit receipt without a second full-library read.
         if (!initialized) initialize()
         return saved
+    }
+
+    internal suspend fun saveFromEditorRepresentation(
+        book: WorldBook, itemOrigins: EntityItemOrigins, expectedTarget: EntityEditSource?,
+        baseUnownedHash: String?, checkCommitAllowed: () -> Unit
+    ): EntityEditRecord<WorldBook> {
+        val planned = storage.json.decodeFromString(WorldBook.serializer(), storage.json.encodeToString(WorldBook.serializer(), book))
+        val origins = itemOrigins.snapshot()
+        // Read collection metadata before publication so a later refresh error
+        // cannot turn a successful commit into a missing source receipt.
+        initialize()
+        return storage.withEntityRepresentations(setOf(ENTITY_TYPE, origins.source.entityType)) {
+            checkCommitAllowed()
+            val current = read(ENTITY_TYPE, planned.id, WorldBook.serializer())
+            if (expectedTarget == null) {
+                if (current != null) throw IOException("新副本目标已存在，未覆盖")
+            } else {
+                require(expectedTarget.entityType == ENTITY_TYPE && expectedTarget.id == planned.id && expectedTarget.payloadField == null)
+                sourceFile(expectedTarget)
+                if (current == null) throw IOException("原世界书已删除，请另存新副本")
+            }
+            val (raw, before) = worldBookEditPayload(origins.source, storage.json)
+            if (current != null && origins.source.entityType == "edit_drafts") {
+                val baseline = baseUnownedHash ?: fingerprint(raw, WorldBook.serializer())
+                if (fingerprint(file(ENTITY_TYPE, planned.id), WorldBook.serializer()) != baseline)
+                    throw IOException("原世界书的扩展数据已变化，未覆盖；请保留为新副本")
+            }
+            val rendered = renderEditedRepresentation(raw, before, planned, WorldBook.serializer(), origins)
+            var receipt: EntityEditRecord<WorldBook>? = null
+            publish(ENTITY_TYPE, planned.id, planned, WorldBook.serializer(), rendered, planned,
+                requireMissing = expectedTarget == null, preserveAllUnowned = true,
+                onPublished = projection::published, onPublishedEdit = { receipt = it },
+                checkCommitAllowed = checkCommitAllowed)
+            checkNotNull(receipt)
+        }
     }
 
     /** Explicit replacement/recovery is separate from editing an existing representation. */

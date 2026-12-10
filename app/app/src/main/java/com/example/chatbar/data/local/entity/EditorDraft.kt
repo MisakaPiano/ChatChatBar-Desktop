@@ -2,6 +2,7 @@ package com.example.chatbar.data.local.entity
 
 import kotlinx.serialization.Serializable
 
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 @Serializable
 data class EditorDraft(
     val id: String,
@@ -19,7 +20,10 @@ data class EditorDraft(
     val pendingDeletedDocumentIds: List<String> = emptyList(),
     val openModalState: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = createdAt
+    val updatedAt: Long = createdAt,
+    /** Original unowned payload, independent of formatting and owned ID remaps. */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val worldBookBaseUnownedHash: String? = null
 ) {
     val title: String
         get() = when (entityType) {

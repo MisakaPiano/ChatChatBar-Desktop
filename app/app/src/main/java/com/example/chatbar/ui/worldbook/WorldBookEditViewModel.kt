@@ -116,7 +116,10 @@ class WorldBookEditViewModel(
     private val worldBookAiService = ChatBarApp.instance.worldBookAiService
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val draftSessionId = routeDraftId.ifBlank { UUID.randomUUID().toString() }
+    private var activeWorldBookId: String? = worldBookId
     private var baseBook: WorldBook? = null
+    private var baseUnownedHash: String? = null
+    private var draftRevision = 0L
     private val entryOrigins = com.example.chatbar.domain.draft.WorldBookEditorOrigins()
     private data class ImportedCharacterRow(val index: Int, val text: List<String>, val witness: String)
     private data class ImportedCharacterSections(
@@ -683,7 +686,7 @@ class WorldBookEditViewModel(
     }
 
     private fun currentStableBook(): WorldBook = currentPayload().copy(
-        id = worldBookId.orEmpty(),
+        id = activeWorldBookId.orEmpty(),
         createdAt = 0L,
         updatedAt = 0L
     )
@@ -699,11 +702,14 @@ class WorldBookEditViewModel(
     private fun load() {
         viewModelScope.launch {
             try {
-            val draft = draftRepository.getForTarget(EditorDraftType.WORLD_BOOK, worldBookId)
-            if (worldBookId != null) {
-                val source = repository.getForEdit(worldBookId)
+            val draftRecord = draftRepository.getForTargetForEdit(EditorDraftType.WORLD_BOOK, activeWorldBookId)
+            draftRecord?.let(draftSnapshots::rememberSource)
+            val draft = draftRecord?.value
+            if (activeWorldBookId != null) {
+                val source = repository.getForEdit(activeWorldBookId)
                 val book = source?.value
                 baseBook = book
+                baseUnownedHash = source?.unownedFingerprint
                 if (book != null) {
                     applyBook(book, checkNotNull(source).source)
                 } else {
@@ -712,7 +718,8 @@ class WorldBookEditViewModel(
                 if (draft != null) {
                     if (book == null) {
                         loadedDraft = draft
-                        draft.worldBookPayload?.let(::applyBook)
+                        draft.worldBookPayload?.let { applyBook(it, checkNotNull(draftRecord).source.copy(payloadField = "worldBookPayload")) }
+                        baseUnownedHash = draft.worldBookBaseUnownedHash
                         restoreOpenModal(draft.openModalState)
                         refreshChangeState()
                     } else {
@@ -721,10 +728,13 @@ class WorldBookEditViewModel(
                     }
                 }
             } else {
-                val newDraft = draft ?: draftRepository.getLatestNew(EditorDraftType.WORLD_BOOK)
+                val newRecord = draftRecord ?: draftRepository.getLatestNewForEdit(EditorDraftType.WORLD_BOOK)
+                newRecord?.let(draftSnapshots::rememberSource)
+                val newDraft = newRecord?.value
                 if (newDraft?.worldBookPayload != null) {
                     loadedDraft = newDraft
-                    applyBook(newDraft.worldBookPayload)
+                    applyBook(newDraft.worldBookPayload, checkNotNull(newRecord).source.copy(payloadField = "worldBookPayload"))
+                    baseUnownedHash = newDraft.worldBookBaseUnownedHash
                     restoreOpenModal(newDraft.openModalState)
                     refreshChangeState()
                 }
@@ -741,7 +751,10 @@ class WorldBookEditViewModel(
     fun restoreDraft() {
         restoreDraft?.let { draft ->
             loadedDraft = draft
-            draft.worldBookPayload?.let(::applyBook)
+            draft.worldBookPayload?.let {
+                applyBook(it, checkNotNull(draftSnapshots.sourceOf(draft)).copy(payloadField = "worldBookPayload"))
+            }
+            baseUnownedHash = draft.worldBookBaseUnownedHash
             restoreOpenModal(draft.openModalState)
             refreshChangeState()
             hasUnsavedDraftChanges = false
@@ -777,12 +790,13 @@ class WorldBookEditViewModel(
             try {
                 draftJob?.cancelAndJoin()
                 draftJob = null
-                val savedSource = worldBookId?.let { repository.getForEdit(it) }
+                val savedSource = activeWorldBookId?.let { repository.getForEdit(it) }
                 val savedBook = savedSource?.value
                 draftWrites.withLock { draftSnapshots.remove(draftRepository, restoreDraft ?: ignoredDraft) }
                 ignoredDraft = null
                 // Reopening this book can reuse the editor instance in the same process.
                 baseBook = savedBook
+                baseUnownedHash = savedSource?.unownedFingerprint
                 applyBook(savedBook, savedSource?.source)
                 draftSavedAt = null
                 saveConflict = false
@@ -809,11 +823,19 @@ class WorldBookEditViewModel(
         if (name.isBlank() || !draftReady || _isSaving.value) return
         _isSaving.value = true
         viewModelScope.launch {
+            try {
             draftJob?.cancelAndJoin()
             draftJob = null
             draftWrites.withLock { }
-            val targetId = if (saveAsNew || sourceDeleted) null else worldBookId
-            if (!forceOverwrite && targetId != null && loadedDraft != null && draftRepository.isChanged(repository.getById(targetId), loadedDraft!!)) {
+            val targetId = if (saveAsNew || sourceDeleted) null else activeWorldBookId
+            val targetRecord = targetId?.let { repository.getForEdit(it) }
+            if (targetId != null && targetRecord == null) {
+                sourceDeleted = true
+                draftError = "原世界书已删除，请保留为新副本"
+                _isSaving.value = false
+                return@launch
+            }
+            if (!forceOverwrite && targetId != null && loadedDraft != null && draftRepository.isChanged(targetRecord?.value, loadedDraft!!)) {
                 saveConflict = true
                 _isSaving.value = false
                 return@launch
@@ -828,9 +850,10 @@ class WorldBookEditViewModel(
                 _isSaving.value = false
                 return@launch
             }
+            val saveRevision = draftRevision
             val now = System.currentTimeMillis()
             val budget = tokenBudget.toIntOrNull()
-            val book = targetId?.let { repository.getById(it) }?.copy(
+            val book = targetRecord?.value?.copy(
                 name = name,
                 description = description,
                 entries = entries.toList(),
@@ -857,12 +880,16 @@ class WorldBookEditViewModel(
             try {
                 withContext(NonCancellable) {
                     val captured = entryOrigins.snapshot(book.entries.size)
-                    val saved = repository.saveForEditor(book,
-                        captured.origins.takeIf { targetId != null },
-                        checkCommitAllowed = { savingContext.ensureActive() })
+                    val saved = if (captured.origins == null) {
+                        repository.saveForEditor(book, checkCommitAllowed = { savingContext.ensureActive() })
+                    } else repository.saveFromEditorRepresentation(book, captured.origins,
+                        targetRecord?.source, baseUnownedHash) { savingContext.ensureActive() }
                     check(entryOrigins.adoptPublished(saved.source, captured)) { "文件已保存但编辑来源已切换，请重新打开" }
                     _worldBook.value = saved.value
                     baseBook = saved.value
+                    baseUnownedHash = saved.unownedFingerprint
+                    activeWorldBookId = saved.value.id
+                    sourceDeleted = false
                     hasLocalChanges = false
                     hasUnsavedDraftChanges = false
                     draftError = try {
@@ -881,7 +908,17 @@ class WorldBookEditViewModel(
             } finally {
                 _isSaving.value = false
             }
+            savingContext.ensureActive()
+            if (draftRevision != saveRevision) {
+                hasLocalChanges = true
+                hasUnsavedDraftChanges = true
+                scheduleDraftSave()
+                return@launch
+            }
             onSuccess()
+            } catch (error: CancellationException) { throw error
+            } catch (error: Exception) { draftError = "保存世界书失败：${error.message}"
+            } finally { _isSaving.value = false }
         }
     }
 
@@ -1029,6 +1066,7 @@ class WorldBookEditViewModel(
     }
 
     fun scheduleDraftSave() {
+        draftRevision++
         if (!draftReady || _isSaving.value || restoreDraft != null) return
         refreshChangeState()
         if (!hasLocalChanges) {
@@ -1056,25 +1094,36 @@ class WorldBookEditViewModel(
     private suspend fun saveDraftNow(): Boolean = draftWrites.withLock {
         if (!draftReady || _isSaving.value || restoreDraft != null) return@withLock false
         val request = currentCoroutineContext()[Job]
+        val revision = draftRevision
+        val payload = currentPayload()
+        val captured = entryOrigins.snapshot(payload.entries.size)
         val draft = draftRepository.worldBookDraft(
-            targetId = if (sourceDeleted) null else worldBookId,
+            targetId = if (sourceDeleted) null else activeWorldBookId,
             draftSessionId = draftSessionId,
-            payload = currentPayload(),
+            payload = payload,
             base = baseBook,
-            openModalState = entryModalState?.let { json.encodeToString(it) }
+            openModalState = entryModalState?.let { json.encodeToString(it) },
+            baseUnownedHash = baseUnownedHash
         )
         withContext(NonCancellable) {
             try {
                 val expected = loadedDraft ?: ignoredDraft
                 val update = loadedDraft?.let {
-                    draft.copy(baseHash = it.baseHash, baseUpdatedAt = it.baseUpdatedAt)
+                    draft.copy(baseHash = it.baseHash, baseUpdatedAt = it.baseUpdatedAt,
+                        worldBookBaseUnownedHash = it.worldBookBaseUnownedHash)
                 } ?: draft
-                val saved = checkNotNull(draftSnapshots.save(draftRepository, update, expected)) { "草稿已更新或清除，请重新打开世界书" }
+                val saved = checkNotNull(draftSnapshots.saveWorldBook(draftRepository, update, expected, captured.origins) {
+                    request?.ensureActive()
+                }) { "草稿已更新或清除，请重新打开世界书" }
+                check(entryOrigins.adoptPublished(saved.source.copy(payloadField = "worldBookPayload"), captured)) {
+                    "草稿已保存，但当前编辑来源已重置，请重新打开"
+                }
                 ignoredDraft = null
-                draftSavedAt = saved.updatedAt
+                draftSavedAt = saved.value.updatedAt
                 draftError = null
-                if (request?.isActive != false) hasUnsavedDraftChanges = false
-                true
+                val current = request?.isActive != false && draftRevision == revision
+                if (current) hasUnsavedDraftChanges = false
+                current
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
