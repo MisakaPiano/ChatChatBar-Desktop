@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: global-fallback-before4
+          - label: legacy-ambiguity-before4
             source: c41824004c94c2cc0ea0940bfd6cbbea73ec741d
-            prepare: prepare-global-fallback.py
-            filters: --tests com.example.chatbar.domain.card.WorldBookPackageGlobalFallbackEntryTest
+            prepare: prepare-legacy-ambiguity.py
+            filters: --tests com.example.chatbar.domain.card.WorldBookPackageLegacyAmbiguityEntryTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
