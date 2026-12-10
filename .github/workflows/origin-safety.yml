@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: pr29-pr30-compat54
-            source: c31ae04a030474ac0626720a65823a26bb95297c
+          - label: pr30-before-extra3
+            source: c84f3330d1dc50e985264c81bb486b408c54b448
             prepare: prepare-pr30-capture.py
-            filters: --tests com.example.chatbar.domain.backup.BackupDeclaredIdentityEntryHostTest.capture* --tests com.example.chatbar.domain.backup.BackupExportSelectionTest --tests com.example.chatbar.domain.backup.BackupStudioProjectionTest --tests com.example.chatbar.domain.backup.BackupStudioProjectionAdmissionTest
+            filters: --tests com.example.chatbar.domain.backup.BackupDeclaredIdentityEntryHostTest.captureExtra*
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
