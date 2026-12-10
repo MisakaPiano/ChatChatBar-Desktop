@@ -189,4 +189,73 @@ class WorldBookRecoverySlotBoundaryHostTest {
         } finally { owner.close() }
     }
 
+    @Test fun managementDiscardIgnoredDraftAfterOriginalDeletionDoesNotResurrectSnapshot() {
+        seed(); val first=editor(); first.name="Ignored recovery"; draft(first)
+        first.viewModelScope.cancel(); drive{first.viewModelScope.coroutineContext[Job]!!.isCompleted}
+        val retained=editor(); assertNotNull(retained.restoreDraft); retained.keepOriginal()
+        retained.name="Queued before both deletions"; retained.scheduleDraftSave()
+        runBlocking {
+            app.worldBookRepository.delete("w")
+            app.editorDraftRepository.delete("world_book_w",requireSuccess=true)
+        }
+        Shadows.shadowOf(Looper.getMainLooper()).idle();drive{retained.draftReady}
+        var done=false;retained.saveDraftAndExit{done=true};drive{done||retained.draftError!=null}
+        assertTrue(done);assertFalse(draftFile.exists());assertFalse(bookFile.exists())
+        assertEquals("",retained.name)
+        retained.name="New explicit work after discard";draft(retained)
+        assertTrue(draftFile.exists());assertFalse(File(draftFile.parentFile,"world_book_new.json").exists())
+        assertEquals("New explicit work after discard",payload().getValue("name").jsonPrimitive.content)
+        assertFalse(bookFile.exists())
+    }
+
+    @Test fun ignoredDraftCompareAndSetStillPreservesANewerIndependentDraft(): Unit=runBlocking {
+        seed();val first=editor();first.name="Old ignored content";draft(first)
+        first.viewModelScope.cancel();drive{first.viewModelScope.coroutineContext[Job]!!.isCompleted}
+        val retained=editor();val old=checkNotNull(retained.restoreDraft);retained.keepOriginal()
+        val newer=old.copy(draftSessionId="new-independent-session",updatedAt=old.updatedAt+1000,
+            worldBookPayload=checkNotNull(old.worldBookPayload).copy(name="New independent draft"))
+        assertNotNull(app.editorDraftRepository.saveIfUnchanged(newer,old))
+        val newerBytes=draftFile.readBytes()
+        retained.name="Stale edit";retained.scheduleDraftSave()
+        var done=false;retained.saveDraftAndExit{done=true};drive{done||retained.draftError!=null}
+        assertFalse(done);assertNotNull(retained.draftError)
+        assertArrayEquals(newerBytes,draftFile.readBytes());assertEquals(raw,bookFile.readText())
+    }
+
+    @Test fun foreignOwnerCannotPublishThroughLockedRepresentationPath(): Unit=runBlocking {
+        seed();val owner=app.worldBookRepository.createEditSourceOwner()
+        val otherRoot=File(app.cacheDir,"synthetic-foreign-locked").apply{mkdirs()}
+        val foreignFile=File(otherRoot,"entities/world_books/w.json").apply{parentFile!!.mkdirs();writeText(raw.replace("2e+05","7e+05"))}
+        val before=foreignFile.readBytes()
+        val context=object:ContextWrapper(app){override fun getFilesDir()=otherRoot}
+        val foreign=WorldBookRepository(com.example.chatbar.data.local.JsonFileStorage(context))
+        try{
+            val record=checkNotNull(foreign.getForEdit("w"))
+            val failure=runCatching{foreign.saveFromEditorRepresentation(record.value.copy(id="foreign-locked-copy"),
+                origin(record.source),null,record.unownedFingerprint,owner){}}.exceptionOrNull()
+            assertTrue(failure is java.io.IOException)
+            assertFalse(File(foreignFile.parentFile,"foreign-locked-copy.json").exists())
+            assertEquals(listOf("w"),foreign.getAll().map{it.id})
+            assertArrayEquals(before,foreignFile.readBytes());assertEquals(raw,bookFile.readText())
+            assertTrue(snapshots().isEmpty())
+        }finally{owner.close()}
+    }
+
+    @Test fun sameRootOwnersSupportOrdinaryAndLockedReceiptPublication(): Unit=runBlocking {
+        seed();val owner=app.worldBookRepository.createEditSourceOwner()
+        try{
+            val first=checkNotNull(app.worldBookRepository.getForEdit("w",owner))
+            val updated=app.worldBookRepository.saveFromEditorRepresentation(first.value.copy(name="Same-root locked update"),
+                origin(first.source),first.source,first.unownedFingerprint,owner){}
+            assertEquals("Same-root locked update",updated.value.name)
+            assertTrue(bookFile.readText().contains("2e+05"));assertEquals(listOf("left","right"),owners(json.parseToJsonElement(bookFile.readText()).jsonObject))
+            checkNotNull(updated.source.retained).pin(updated.source,app.filesDir).use{assertEquals(bookFile.readText(),it.file(updated.source,app.filesDir).readText())}
+            val created=app.worldBookRepository.saveForEditor(com.example.chatbar.data.local.entity.WorldBook(id="opaque-logical-id",name="Same-root new"),retainedSourceOwner=owner)
+            val createdFile=File(bookFile.parentFile,"opaque-logical-id.json")
+            checkNotNull(created.source.retained).pin(created.source,app.filesDir).use{assertArrayEquals(createdFile.readBytes(),it.file(created.source,app.filesDir).readBytes())}
+            assertEquals(setOf("w","opaque-logical-id"),app.worldBookRepository.getAll().map{it.id}.toSet())
+        }finally{owner.close()}
+        assertTrue(snapshots().isEmpty())
+    }
+
 }
