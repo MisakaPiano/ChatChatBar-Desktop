@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: r07-before-adjacent3-corrected
-            source: 2d85347664e1fe8e18cdf7447a46e815d2d0e017
+          - label: r07-final-worldbook28
+            source: 67bcd3ba4c9fddd7b14611dd3c516c052004bdd4
             prepare: prepare-r07-selected.py
-            filters: --tests com.example.chatbar.data.repository.R07DraftAdjacentBoundaryHostTest --tests com.example.chatbar.data.repository.R07CopyPublicationHostTest
+            filters: --tests com.example.chatbar.data.repository.R07DraftTargetIdentityHostTest --tests com.example.chatbar.data.repository.R07DraftAdjacentBoundaryHostTest --tests com.example.chatbar.data.repository.R07CopyPublicationHostTest --tests com.example.chatbar.data.repository.R07WorldBookRawLifecycleHostTest --tests com.example.chatbar.data.repository.R07WorldBookSaveEntryHostTest --tests com.example.chatbar.data.repository.R07WorldBookBulkEntryHostTest --tests com.example.chatbar.data.repository.RepositoryPublicationCancellationTest --tests com.example.chatbar.data.repository.RepositoryConditionalDeleteCancellationTest --tests com.example.chatbar.data.repository.RepositoryPublicationMutableInputTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
