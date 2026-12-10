@@ -312,11 +312,12 @@ internal object PreservedEntityJson {
                 val identifiable = itemDescriptor.kind in listOf(StructureKind.CLASS, StructureKind.OBJECT) &&
                     (0 until itemDescriptor.elementsCount).any { itemDescriptor.getElementName(it) == "id" }
                 val byId = if (identifiable) before.indices.groupBy { (before[it] as? JsonObject)?.get("id") } else emptyMap()
+                val afterById = if (identifiable) after.groupBy { (it as? JsonObject)?.get("id") } else emptyMap()
                 // Equal modeled content cannot establish which duplicate item
                 // survived an edit/delete. Only an unchanged whole group has a
                 // stable positional correspondence without a source witness.
                 val unchangedDuplicateGroups = byId.filter { (id, indices) ->
-                    val survivors = after.filter { (it as? JsonObject)?.get("id") == id }
+                    val survivors = afterById[id].orEmpty()
                     if ((indices.size < 2 && survivors.size < 2) ||
                         indices.none { node.items[it].hasUnknown() }) return@filter false
                     require(survivors.isEmpty() || survivors == indices.map { before[it] }) {
