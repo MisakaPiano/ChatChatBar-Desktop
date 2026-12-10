@@ -51,7 +51,12 @@ class WorldBookImportedSourceWitnessHostTest {
         ChatBarApp::class.java.getDeclaredField("instance").apply{isAccessible=true}.set(null,app)
         // Same established host-bootstrap boundary: real dependency constructors,
         // no onCreate/community/bootstrap or generation action.
-        seed();card() // Before repository constructors can initialize a cached list.
+        // This fixture exercises the real editor/repositories after startup.
+        // Startup migration is a separate known PR25 dependency, not silently
+        // included in an import/clear pass. Cancel only the fixture-owned app
+        // background scope before constructors schedule bootstrap; VM scope is real.
+        app.applicationScope.cancel()
+        seed();card() // No asynchronous startup rewrite races this chosen input.
         ChatBarApp::class.java.getDeclaredMethod("initializeDependencies").apply{isAccessible=true}.invoke(app)
     }
     @After fun stop() {
