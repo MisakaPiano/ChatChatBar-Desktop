@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: before-pr31-shared12-fixed-fixture
-            source: f629cfc4ec04af0984c11fe7663865bd27f73453
+          - label: after-pr31-shared20
+            source: f9c14807ec1383e8813abbff510c8ec0f407f29b
             prepare: prepare-pr31-host.py
-            filters: --tests com.example.chatbar.domain.draft.R09SharedDraftRetentionTest --tests com.example.chatbar.domain.draft.R09SharedDraftSaveHostTest
+            filters: --tests com.example.chatbar.domain.draft.R09SharedDraftRetentionTest --tests com.example.chatbar.domain.draft.R09SharedDraftSaveHostTest --tests com.example.chatbar.domain.draft.R09DraftMaterializationTest --tests com.example.chatbar.domain.draft.R09CharacterAliasSaveHostTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
