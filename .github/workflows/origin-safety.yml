@@ -1,4 +1,4 @@
-name: R01 actual migration read observation
+name: R01 scoped publication normal and raw controls
 on:
   push:
     branches: [validation/android-raw-origin-safety-20261210]
@@ -13,14 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: counter-r01-private-linear2
-            source: 5dfac67e6fd6be7bf7d9731be6f7b94f3a3fd833
+          - label: after-r01-private-controls38
+            source: b75c64c6222b47f85f3d4d16768c4dac40e12c52
             prepare: prepare-r01-host.py
-            filters: --tests com.example.chatbar.domain.card.R01MigrationLinearReadTest
-          - label: after-r01-private-linear2
-            source: 274cd165b89840cb1d6630a292d706eed64b5051
-            prepare: prepare-r01-host.py
-            filters: --tests com.example.chatbar.domain.card.R01MigrationLinearReadTest
+            filters: --tests com.example.chatbar.domain.card.R01MigrationPublicationBoundaryTest --tests com.example.chatbar.domain.card.R01MigrationNormalReadTest --tests com.example.chatbar.data.repository.RepositoryPublicationCancellationTest --tests com.example.chatbar.data.repository.RepositoryCachePublicationBoundaryTest --tests com.example.chatbar.domain.card.SpeakerMigrationIsolationTest --tests com.example.chatbar.domain.card.SpeakerMigrationPreservationTest --tests com.example.chatbar.domain.card.SpeakerMigrationRawBoundaryTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
