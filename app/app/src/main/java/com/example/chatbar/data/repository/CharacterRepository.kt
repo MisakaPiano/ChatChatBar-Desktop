@@ -9,8 +9,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * 角色卡片仓库
@@ -21,9 +19,10 @@ class CharacterRepository(private val storage: JsonFileStorage) {
         private const val ENTITY_TYPE = "character_cards"
     }
 
-    private val _characters = MutableStateFlow<List<CharacterCard>>(emptyList())
-    val characters: Flow<List<CharacterCard>> = _characters.asStateFlow()
-    internal val cachedCharacters: List<CharacterCard> get() = _characters.value
+    private val projection = PublishedEntityCache<CharacterCard>(compareByDescending { it.updatedAt }) { it.id }
+    val characters: Flow<List<CharacterCard>> = projection.values
+    val refreshWarning: Flow<String?> = projection.refreshWarning
+    internal val cachedCharacters: List<CharacterCard> get() = projection.current
 
     private var initialized = false
 
@@ -35,13 +34,18 @@ class CharacterRepository(private val storage: JsonFileStorage) {
     }
 
     private suspend fun refreshCache() {
-        _characters.value = storage.loadAll(ENTITY_TYPE, CharacterCard.serializer())
-            .sortedByDescending { it.updatedAt }
+        projection.reload { requireComplete -> storage.loadAll(ENTITY_TYPE, CharacterCard.serializer(), requireComplete = requireComplete) }
+    }
+
+    private suspend fun refreshAfterCommit() {
+        projection.reloadAfterCommit("角色卡变更已保存，但列表刷新失败") { requireComplete ->
+            storage.loadAll(ENTITY_TYPE, CharacterCard.serializer(), requireComplete = requireComplete)
+        }
     }
 
     suspend fun getAll(): List<CharacterCard> {
         initialize()
-        return _characters.value
+        return projection.current
     }
 
     suspend fun getById(id: String, requireReadable: Boolean = false): CharacterCard? {
@@ -49,8 +53,8 @@ class CharacterRepository(private val storage: JsonFileStorage) {
     }
 
     suspend fun save(card: CharacterCard) {
-        storage.saveEntity(ENTITY_TYPE, card.id, card, CharacterCard.serializer())
-        refreshCache()
+        storage.saveEntityWithPublication(ENTITY_TYPE, card.id, card, CharacterCard.serializer(), projection::published)
+        refreshAfterCommit()
     }
 
     /** Startup owns names only; never serialize an entire old card to normalize them. */
@@ -75,13 +79,11 @@ class CharacterRepository(private val storage: JsonFileStorage) {
     }
 
     suspend fun delete(id: String) {
-        storage.deleteEntity<CharacterCard>(ENTITY_TYPE, id, requireSuccess = true)
-        _characters.value = _characters.value.filterNot { it.id == id }
+        storage.deleteEntityWithPublication<CharacterCard>(ENTITY_TYPE, id, requireSuccess = true, onRemoved = { projection.removed(id) })
     }
 
     internal suspend fun deleteWhen(id: String, matches: (CharacterCard) -> Boolean): Boolean {
-        if (!storage.deleteEntityWhen(ENTITY_TYPE, id, CharacterCard.serializer(), matches)) return false
-        _characters.value = _characters.value.filterNot { it.id == id }
+        if (!storage.deleteEntityWhenWithPublication(ENTITY_TYPE, id, CharacterCard.serializer(), matches) { projection.removed(id) }) return false
         return true
     }
 
