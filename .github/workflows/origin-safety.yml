@@ -1,4 +1,4 @@
-name: R08 registered media owner shape admission
+name: R10 persistent owner draft media retention
 on:
   push:
     branches: [validation/android-raw-origin-safety-20261210]
@@ -13,14 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: before-pr32-nonempty1
-            source: 5b55ddb0b5ef827d0eccf7b437d97e1c33d187b8
-            prepare: prepare-r08-host.py
-            filters: --tests com.example.chatbar.domain.backup.R08LegacyParticipationPayloadTest
-          - label: after-pr32-nonempty1
-            source: f8d002d6da77690c95686048f79fdbecbcf4ae3f
-            prepare: prepare-r08-host.py
-            filters: --tests com.example.chatbar.domain.backup.R08LegacyParticipationPayloadTest
+          - label: before-pr33-handoff3
+            source: 57794e67fedcbc7703b4c8bdf34edd40e7e78d49
+            prepare: prepare-r10-host.py
+            filters: --tests com.example.chatbar.domain.draft.R10ActualRetirementHandoffHostTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -59,7 +55,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: r08-${{ matrix.label }}-original
+          name: r10-${{ matrix.label }}-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/r07-evidence/
