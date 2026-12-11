@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: after-r01-private-controls38
-            source: b75c64c6222b47f85f3d4d16768c4dac40e12c52
+          - label: after-r01-private-contract42
+            source: b70df5332c2ababd6fbd923bb4faba02be3f8d5f
             prepare: prepare-r01-host.py
-            filters: --tests com.example.chatbar.domain.card.R01MigrationPublicationBoundaryTest --tests com.example.chatbar.domain.card.R01MigrationNormalReadTest --tests com.example.chatbar.data.repository.RepositoryPublicationCancellationTest --tests com.example.chatbar.data.repository.RepositoryCachePublicationBoundaryTest --tests com.example.chatbar.domain.card.SpeakerMigrationIsolationTest --tests com.example.chatbar.domain.card.SpeakerMigrationPreservationTest --tests com.example.chatbar.domain.card.SpeakerMigrationRawBoundaryTest
+            filters: --tests com.example.chatbar.domain.card.R01MigrationLinearReadTest --tests com.example.chatbar.domain.card.R01MigrationPublicationBoundaryTest --tests com.example.chatbar.domain.card.R01MigrationNormalReadTest --tests com.example.chatbar.data.repository.RepositoryPublicationCancellationTest --tests com.example.chatbar.data.repository.RepositoryCachePublicationBoundaryTest --tests com.example.chatbar.domain.card.SpeakerMigrationIsolationTest --tests com.example.chatbar.domain.card.SpeakerMigrationPreservationTest --tests com.example.chatbar.domain.card.SpeakerMigrationRawBoundaryTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
