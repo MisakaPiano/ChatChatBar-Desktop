@@ -44,6 +44,7 @@ class R09SharedDraftRetentionTest {
             characterPayload = payload,
             draftAssetPaths = if (carrier == "lists") listOf(imageRef) else emptyList(),
             pendingDeletedAssets = if (carrier == "lists") listOf(docRef) else emptyList(),
+            createdAt = 1, updatedAt = 1,
             openModalState = if (carrier == "modal") Json.encodeToString(CharacterOpenModalState.serializer(),
                 CharacterOpenModalState(CharacterOpenModalKind.CHARACTER,
                     character = CharacterInfo(id = "person", name = "Synthetic", profile = "profile", appearanceImage = imageRef))) else null
@@ -89,7 +90,7 @@ class R09SharedDraftRetentionTest {
         val invalid = "file://["
         assertTrue(runCatching { BackupDataRegistry.canonicalLocalMediaPath(root, invalid) }.isFailure)
         val draft = EditorDraft("character_card_survivor", EditorDraftType.CHARACTER_CARD, EditorDraftMode.EDIT,
-            targetId = "survivor", draftSessionId = "survivor-session", draftAssetPaths = listOf(invalid))
+            targetId = "survivor", draftSessionId = "survivor-session", draftAssetPaths = listOf(invalid), createdAt = 1, updatedAt = 1)
         val failure = runCatching {
             service.deleteUnreferencedDraftAssets(listOf(draft), sessions = listOf("owner"), files = setOf(image.absolutePath), requireFileDeletion = true)
         }.exceptionOrNull()

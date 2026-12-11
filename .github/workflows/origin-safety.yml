@@ -13,7 +13,7 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: before-pr31-shared12
+          - label: before-pr31-shared12-fixed-fixture
             source: f629cfc4ec04af0984c11fe7663865bd27f73453
             prepare: prepare-pr31-host.py
             filters: --tests com.example.chatbar.domain.draft.R09SharedDraftRetentionTest --tests com.example.chatbar.domain.draft.R09SharedDraftSaveHostTest
