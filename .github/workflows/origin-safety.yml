@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: r07-character-after-entry3
-            source: 1d1c0b37707ccbdc3af0f71ce52f2c4becd8f361
+          - label: r07-character-v2-lifecycle14
+            source: 427c08d42ec127705c671346ebb317d4a4e7c4bd
             prepare: prepare-r01-host.py
-            filters: --tests com.example.chatbar.data.repository.R07CharacterSaveEntryHostTest
+            filters: --tests com.example.chatbar.data.repository.R07CharacterSaveEntryHostTest --tests com.example.chatbar.data.repository.R07CharacterRawLifecycleHostTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key

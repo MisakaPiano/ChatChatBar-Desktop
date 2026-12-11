@@ -1,0 +1,241 @@
+package com.example.chatbar.data.repository
+
+import android.app.Application
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.res.AssetManager
+import android.os.Looper
+import androidx.lifecycle.viewModelScope
+import com.example.chatbar.ChatBarApp
+import com.example.chatbar.ui.character.CharacterEditViewModel
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import com.example.chatbar.domain.draft.CharacterOpenModalState
+import com.example.chatbar.domain.draft.CharacterOpenModalKind
+import kotlinx.serialization.json.*
+import org.junit.*
+import org.junit.Assert.*
+import org.junit.rules.TestName
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.LooperMode
+
+/** Real Save button ViewModel methods, synthetic isolated host context; no UI/device claim. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk=[28], application=Application::class)
+@LooperMode(LooperMode.Mode.PAUSED)
+class R07CharacterRawLifecycleHostTest {
+    @get:Rule val method = TestName()
+    private lateinit var app: ChatBarApp
+    private lateinit var fixtureAssets: AssetManager
+    private lateinit var fixtureArchive: File
+    private val models = mutableListOf<CharacterEditViewModel>()
+    private val uncaught = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+    private var originalHandler: Thread.UncaughtExceptionHandler? = null
+    private val json = Json { ignoreUnknownKeys = true }
+    private val raw = """{"id":"c","name":"Synthetic card","greeting":"Synthetic opening","momentsEnabled":false,"createdAt":1,"updatedAt":1,"futureRoot":{"raw":2e+05},"characters":[{"id":"repeat","name":"First","profile":"First profile","futurePerson":{"owner":"left"}},{"id":"repeat","name":"Second","profile":"Second profile","futurePerson":{"owner":"right"}}]}"""
+    private val cardFile get() = File(app.filesDir, "entities/character_cards/c.json")
+
+    @Before fun setup() {
+        originalHandler = Thread.getDefaultUncaughtExceptionHandler()
+        // Preserve unexpected background exceptions as failing test evidence,
+        // instead of letting the worker exit before JUnit can report the cause.
+        Thread.setDefaultUncaughtExceptionHandler { _, failure ->
+            uncaught.add(failure); failure.printStackTrace()
+        }
+        val base = RuntimeEnvironment.getApplication()
+        app = ChatBarApp()
+        // Exercise editing after startup, not unrelated preset/bootstrap jobs.
+        // Only this fixture-owned application scope is cancelled; VM scope is real.
+        app.applicationScope.cancel()
+        fixtureArchive = File.createTempFile("r07-synthetic-assets-", ".zip", base.cacheDir)
+        ZipOutputStream(fixtureArchive.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("assets/presets/manifest.json"))
+            zip.write(json.encodeToString(com.example.chatbar.data.local.entity.PresetManifest.serializer(),
+                com.example.chatbar.data.local.entity.PresetManifest()).toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+        }
+        fixtureAssets = AssetManager::class.java.getDeclaredConstructor().newInstance()
+        val cookie = AssetManager::class.java.getDeclaredMethod("addAssetPath", String::class.java)
+            .apply { isAccessible = true }.invoke(fixtureAssets, fixtureArchive.absolutePath) as Int
+        check(cookie > 0)
+        val context = object : ContextWrapper(base) { override fun getAssets() = fixtureAssets }
+        ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java)
+            .apply { isAccessible = true }.invoke(app, context)
+        ChatBarApp::class.java.getDeclaredField("instance").apply { isAccessible = true }.set(null, app)
+        // Seed before dependency constructors can take their initial repository snapshot.
+        val input = if (method.methodName == "uniquePersonSaveKeepsBothOwnersAndRootData")
+            raw.replace("\"id\":\"repeat\",\"name\":\"Second\"", "\"id\":\"other\",\"name\":\"Second\"") else raw
+        cardFile.parentFile!!.mkdirs(); cardFile.writeText(input)
+        ChatBarApp::class.java.getDeclaredMethod("initializeDependencies").apply { isAccessible = true }.invoke(app)
+    }
+
+    @After fun stop() {
+        try {
+            models.forEach { it.viewModelScope.cancel() }
+            if (::app.isInitialized) {
+                app.applicationScope.cancel()
+                runCatching { app.voicePlaybackController.stop() }
+            }
+            if (uncaught.isNotEmpty()) throw AssertionError("Unexpected background failure", uncaught.first())
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(originalHandler)
+            if (::fixtureAssets.isInitialized) fixtureAssets.close()
+            if (::fixtureArchive.isInitialized) check(fixtureArchive.delete() || !fixtureArchive.exists())
+        }
+    }
+
+    private fun drive(condition: () -> Boolean) {
+        val deadline = System.nanoTime() + 20_000_000_000L
+        while (!condition() && uncaught.isEmpty() && System.nanoTime() < deadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle(); Thread.yield()
+        }
+        if (uncaught.isNotEmpty()) throw AssertionError("Unexpected background failure while driving actual editor", uncaught.first())
+        assertTrue("Actual editor did not reach the required state", condition())
+    }
+
+    private fun editor() = CharacterEditViewModel("c", "synthetic-r07-character-save").also {
+        models.add(it); drive { it.draftReady }
+    }
+
+    private fun save(vm: CharacterEditViewModel) {
+        assertTrue("Synthetic final input must be valid: ${vm.validateForSave()}", vm.validateForSave().isEmpty())
+        var success = false
+        vm.saveCharacterCard(onSuccess = { success = true })
+        drive { success || (!vm.isSaving.value && vm.indexingStatus.value?.startsWith("角色卡保存失败") == true) }
+        assertTrue("Actual legal Save handler must succeed; status=${vm.indexingStatus.value}", success)
+    }
+
+    private fun assertRawOwners(file: File, expected: List<String?>) {
+        val saved = json.parseToJsonElement(file.readText()).jsonObject
+        val owners = saved.getValue("characters").jsonArray.map {
+            it.jsonObject["futurePerson"]?.jsonObject?.get("owner")?.jsonPrimitive?.content
+        }
+        assertEquals("Original row ownership must survive actual save", expected, owners)
+        assertNotNull("Unmodeled root payload must survive", saved["futureRoot"])
+        assertTrue("Unchanged raw numeric token must survive", file.readText().contains("2e+05"))
+    }
+
+    private fun draft(vm: CharacterEditViewModel): File {
+        var done = false
+        vm.saveDraftAndExit { done = true }; drive { done }
+        return File(app.filesDir, "entities/edit_drafts/character_card_c.json").also {
+            assertTrue(it.isFile)
+            assertTrue(it.readText().contains("futureRoot"))
+        }
+    }
+
+    @Test fun secondSaveRebasesToActualPublishedSurvivorOrder() {
+        val vm = editor(); vm.charactersList.removeAt(0); save(vm)
+        vm.charactersList[0] = vm.charactersList[0].copy(profile = "Second save")
+        save(vm); assertRawOwners(cardFile, listOf("right"))
+        assertTrue(cardFile.readText().contains("Second save"))
+    }
+
+    @Test fun reusedIdNewRowDoesNotInheritRemovedPayload() {
+        val vm = editor(); val added = vm.charactersList[0].copy(name = "New person")
+        vm.charactersList.clear(); vm.charactersList.add(added); save(vm)
+        assertRawOwners(cardFile, listOf(null))
+    }
+
+    @Test fun derivedRepositoryWriteDoesNotBlockNextActualSave() {
+        val vm = editor()
+        runBlocking {
+            val current = app.characterRepository.getById("c")!!
+            app.characterRepository.save(current.copy(ragIndexStatus = "COMPLETE", ragIndexDone = 8,
+                ragIndexTotal = 8, ragIndexMessage = "Synthetic derived state", ragIndexedAt = 12))
+        }
+        vm.charactersList[0] = vm.charactersList[0].copy(profile = "Edit after index state")
+        save(vm); assertRawOwners(cardFile, listOf("left", "right"))
+    }
+
+    @Test fun newerUserContentRejectsStaleSaveWithoutChangingNewFile() {
+        val vm = editor()
+        val newer = cardFile.readText().replace("Synthetic opening", "Newer opening")
+        cardFile.writeText(newer)
+        vm.charactersList[0] = vm.charactersList[0].copy(profile = "Stale input")
+        var success = false; vm.saveCharacterCard({ success = true })
+        drive { success || (!vm.isSaving.value && vm.indexingStatus.value != null) }
+        assertFalse(success); assertEquals(newer, cardFile.readText())
+    }
+
+    @Test fun coldViewModelRestoresRawDraftThenSavesExistingCard() {
+        val first = editor(); first.charactersList[1] = first.charactersList[1].copy(profile = "Cold draft")
+        draft(first); first.viewModelScope.cancel()
+        val reopened = editor(); assertNotNull(reopened.restoreDraft); reopened.restoreDraft()
+        save(reopened); assertRawOwners(cardFile, listOf("left", "right"))
+        assertTrue(cardFile.readText().contains("Cold draft"))
+    }
+
+    @Test fun sourceDeletedRawDraftCanSaveAsNewWithoutOldFile() {
+        val first = editor(); first.charactersList[0] = first.charactersList[0].copy(profile = "Recovered original")
+        draft(first); first.viewModelScope.cancel()
+        runBlocking { app.characterRepository.delete("c") }; assertFalse(cardFile.exists())
+        val reopened = editor(); save(reopened)
+        val saved = runBlocking { app.characterRepository.getAll() }.single()
+        assertNotEquals("c", saved.id)
+        assertRawOwners(File(app.filesDir, "entities/character_cards/${saved.id}.json"), listOf("left", "right"))
+        assertEquals("Recovered original", saved.characters.first().profile)
+    }
+
+    @Test fun repeatedDraftSaveRebasesRawPayloadPositions() {
+        val vm = editor(); vm.charactersList.removeAt(0); draft(vm)
+        vm.charactersList[0] = vm.charactersList[0].copy(profile = "Draft saved twice")
+        val file = draft(vm)
+        val payload = json.parseToJsonElement(file.readText()).jsonObject.getValue("characterPayload").jsonObject
+        assertEquals("right", payload.getValue("characters").jsonArray.single().jsonObject
+            .getValue("futurePerson").jsonObject.getValue("owner").jsonPrimitive.content)
+        assertTrue(file.readText().contains("Draft saved twice"))
+    }
+
+    @Test fun actualDialogCommitEditsSelectedSecondDuplicateIdRow() {
+        val vm = editor(); val original = vm.charactersList[1]
+        vm.updateOpenModalState(CharacterOpenModalState(CharacterOpenModalKind.CHARACTER,
+            character = original, characterRowIndex = 1, characterIsNew = false))
+        assertTrue(vm.saveDialogCharacter(original.copy(profile = "Selected second")))
+        assertEquals("First profile", vm.charactersList[0].profile)
+        assertEquals("Selected second", vm.charactersList[1].profile)
+        vm.updateOpenModalState(null); vm.charactersList.removeAt(0); save(vm)
+        assertRawOwners(cardFile, listOf("right"))
+    }
+
+    @Test fun dialogRowCapabilityFollowsOtherRowRemoval() {
+        val vm = editor(); val second = vm.charactersList[1]
+        vm.updateOpenModalState(CharacterOpenModalState(CharacterOpenModalKind.CHARACTER,
+            character = second, characterRowIndex = 1, characterIsNew = false))
+        vm.charactersList.removeAt(0)
+        assertTrue(vm.saveDialogCharacter(second.copy(profile = "Still the selected row")))
+        vm.updateOpenModalState(null); save(vm); assertRawOwners(cardFile, listOf("right"))
+    }
+
+    @Test fun explicitNewDialogWithReusedIdAppendsInsteadOfReplacing() {
+        val vm = editor(); val newPerson = vm.charactersList[0].copy(name = "Explicit new")
+        vm.updateOpenModalState(CharacterOpenModalState(CharacterOpenModalKind.CHARACTER,
+            character = newPerson, characterIsNew = true))
+        assertTrue(vm.saveDialogCharacter(newPerson)); assertEquals(3, vm.charactersList.size)
+        vm.updateOpenModalState(null); save(vm); assertRawOwners(cardFile, listOf("left", "right", null))
+    }
+
+    @Test fun coldDraftModalKeepsSelectedDuplicateRowPosition() {
+        val first = editor(); val second = first.charactersList[1]
+        first.updateOpenModalState(CharacterOpenModalState(CharacterOpenModalKind.CHARACTER,
+            character = second, characterRowIndex = 1, characterIsNew = false))
+        first.updateOpenModalState(CharacterOpenModalState(CharacterOpenModalKind.CHARACTER,
+            character = second.copy(profile = "Unconfirmed second input")))
+        draft(first); first.viewModelScope.cancel()
+        val reopened = editor(); assertNotNull(reopened.restoreDraft); reopened.restoreDraft()
+        val state = reopened.restoredOpenModalState!!
+        assertEquals(1, state.characterRowIndex)
+        assertTrue(reopened.saveDialogCharacter(state.character!!))
+        assertEquals("First profile", reopened.charactersList[0].profile)
+        reopened.updateOpenModalState(null); reopened.charactersList.removeAt(0); save(reopened)
+        assertRawOwners(cardFile, listOf("right"))
+        assertEquals("Unconfirmed second input", reopened.charactersList.single().profile)
+    }
+}
