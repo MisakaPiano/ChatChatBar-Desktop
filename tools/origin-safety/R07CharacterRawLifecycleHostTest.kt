@@ -72,7 +72,12 @@ class R07CharacterRawLifecycleHostTest {
         // Seed before dependency constructors can take their initial repository snapshot.
         val input = if (method.methodName == "uniquePersonSaveKeepsBothOwnersAndRootData")
             raw.replace("\"id\":\"repeat\",\"name\":\"Second\"", "\"id\":\"other\",\"name\":\"Second\"") else raw
-        cardFile.parentFile!!.mkdirs(); cardFile.writeText(input)
+        val fixture = when (method.methodName) {
+            "emptyUnknownPersonSurvivesOrdinaryMetadataSave" -> input.replace("\"characters\":[", "\"characters\":[{\"id\":\"empty\",\"name\":\"\",\"futurePerson\":{\"owner\":\"hidden\"}},")
+            "emptyKnownPlaceholderStillFollowsExistingPruning" -> input.replace("\"characters\":[", "\"characters\":[{\"id\":\"empty\",\"name\":\"\"},")
+            else -> input
+        }
+        cardFile.parentFile!!.mkdirs(); cardFile.writeText(fixture)
         ChatBarApp::class.java.getDeclaredMethod("initializeDependencies").apply { isAccessible = true }.invoke(app)
     }
 
@@ -237,5 +242,15 @@ class R07CharacterRawLifecycleHostTest {
         reopened.updateOpenModalState(null); reopened.charactersList.removeAt(0); save(reopened)
         assertRawOwners(cardFile, listOf("right"))
         assertEquals("Unconfirmed second input", reopened.charactersList.single().profile)
+    }
+
+    @Test fun emptyUnknownPersonSurvivesOrdinaryMetadataSave() {
+        val vm = editor(); vm.greeting += " changed"
+        save(vm); assertRawOwners(cardFile, listOf("hidden", "left", "right"))
+    }
+
+    @Test fun emptyKnownPlaceholderStillFollowsExistingPruning() {
+        val vm = editor(); vm.greeting += " changed"
+        save(vm); assertRawOwners(cardFile, listOf("left", "right"))
     }
 }
