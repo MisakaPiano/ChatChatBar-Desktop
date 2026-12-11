@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: before-r01-observe4
+          - label: before-r01-world-dirty1
             source: 1848abb7596cc1cfd31010334b8b274da0859d13
             prepare: prepare-r01-host.py
-            filters: --tests com.example.chatbar.domain.card.R01MigrationReadObservationTest
+            filters: --tests com.example.chatbar.domain.card.R01MigrationReadObservationTest.dirtyWorldBookBindingReadGrowth
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key

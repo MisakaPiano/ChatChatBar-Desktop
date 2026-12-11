@@ -4,6 +4,7 @@ import android.content.ContextWrapper
 import com.example.chatbar.data.local.JsonFileStorage
 import com.example.chatbar.data.local.entity.CharacterCard
 import com.example.chatbar.data.local.entity.CharacterInfo
+import com.example.chatbar.data.local.entity.WorldBook
 import com.example.chatbar.data.repository.CharacterRepository
 import com.example.chatbar.data.repository.WorldBookRepository
 import java.io.File
@@ -25,6 +26,7 @@ class R01MigrationReadObservationTest {
     @Test fun oneDirtySpeakerReadGrowth() = runBlocking { observe("single") }
     @Test fun everyDirtySpeakerReadGrowth() = runBlocking { observe("all") }
     @Test fun alreadyMigratedWorldBookReadGrowth() = runBlocking { observe("world") }
+    @Test fun dirtyWorldBookBindingReadGrowth() = runBlocking { observe("worldDirty") }
 
     private suspend fun observe(scenario: String) {
         for (n in listOf(24, 48, 96)) {
@@ -36,21 +38,24 @@ class R01MigrationReadObservationTest {
             val cards = (0 until n).associate { i ->
                 "card-$i" to CharacterCard(id = "card-$i", name = "Synthetic-$i",
                     characters = if (dirty(i)) listOf(CharacterInfo("a", " A "), CharacterInfo("b", "A"))
-                        else listOf(CharacterInfo("a", "A-$i")), createdAt = 1, updatedAt = 9)
+                        else listOf(CharacterInfo("a", "A-$i")), createdAt = 1, updatedAt = 9,
+                    boundWorldBookId = if (scenario == "worldDirty") "book" else null)
             }
             storage.saveAll("character_cards", cards, CharacterCard.serializer())
+            if (scenario == "worldDirty") storage.saveEntity("world_books", "book",
+                WorldBook(id = "book", name = "Synthetic", createdAt = 1, updatedAt = 1), WorldBook.serializer())
             val directory = File(root, "entities/character_cards")
             val original = directory.listFiles()!!.filter { it.extension == "json" }.associateWith { it.readBytes() }
             val repository = CharacterRepository(storage)
             val sample = ReadObserver(directory).use { reads ->
                 reads.calibrate(File(directory, "card-0.json"))
                 val before = reads.snapshot()
-                if (scenario == "world") WorldBookMigration(storage, repository, WorldBookRepository(storage)).run()
+                if (scenario.startsWith("world")) WorldBookMigration(storage, repository, WorldBookRepository(storage)).run()
                 else CharacterSpeakerMigration(storage, repository).run()
                 val after = reads.snapshot()
                 val opens = after.opens - before.opens
                 val published = after.published - before.published
-                val expectedWrites = when (scenario) { "all" -> n; "single" -> 1; else -> 0 }
+                val expectedWrites = when (scenario) { "all", "worldDirty" -> n; "single" -> 1; else -> 0 }
                 assertEquals("Observed writes must match actual migration", expectedWrites, published)
                 assertTrue("Backend must observe actual catalog reads", opens >= n)
                 println("R01_READ_OBSERVATION scenario=$scenario n=$n opens=$opens published=$published")
@@ -59,14 +64,21 @@ class R01MigrationReadObservationTest {
             // Verify data only after closing the observer, so these reads do not inflate it.
             for ((file, bytes) in original) {
                 val i = file.nameWithoutExtension.removePrefix("card-").toInt()
-                if (!dirty(i)) assertArrayEquals(bytes, file.readBytes())
+                if (!dirty(i) && scenario != "worldDirty") assertArrayEquals(bytes, file.readBytes())
                 val saved = json.decodeFromString(CharacterCard.serializer(), file.readText())
                 assertEquals("card-$i", saved.id)
-                assertEquals(9L, saved.updatedAt)
+                if (scenario == "worldDirty") {
+                    assertEquals(listOf("book"), saved.worldBookIds)
+                    assertNull(saved.boundWorldBookId)
+                    assertTrue(saved.updatedAt >= 9L)
+                    val previous = cards.getValue("card-$i")
+                    assertEquals(previous, saved.copy(worldBookIds = previous.worldBookIds,
+                        boundWorldBookId = previous.boundWorldBookId, updatedAt = previous.updatedAt))
+                } else assertEquals(9L, saved.updatedAt)
                 assertEquals(if (dirty(i)) listOf("A", "A (2)") else listOf("A-$i"), saved.characters.map { it.name })
             }
             val once = original.keys.associateWith { it.readBytes() }
-            if (scenario == "world") WorldBookMigration(storage, repository, WorldBookRepository(storage)).run()
+            if (scenario.startsWith("world")) WorldBookMigration(storage, repository, WorldBookRepository(storage)).run()
             else CharacterSpeakerMigration(storage, repository).run()
             once.forEach { (file, bytes) -> assertArrayEquals(bytes, file.readBytes()) }
             assertTrue(sample > 0)
