@@ -13,10 +13,14 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: before-r01-world-dirty1
-            source: 1848abb7596cc1cfd31010334b8b274da0859d13
+          - label: pr28-r01-dirty2
+            source: 4351b3d54eea13baf7d02c9866842552929d608d
             prepare: prepare-r01-host.py
-            filters: --tests com.example.chatbar.domain.card.R01MigrationReadObservationTest.dirtyWorldBookBindingReadGrowth
+            filters: --tests com.example.chatbar.domain.card.R01MigrationReadObservationTest.everyDirtySpeakerReadGrowth --tests com.example.chatbar.domain.card.R01MigrationReadObservationTest.dirtyWorldBookBindingReadGrowth
+          - label: pr25-r01-dirty2
+            source: bd5f4f0aeadc25d2f5b4bc3941bbe2bf546c3259
+            prepare: prepare-r01-host.py
+            filters: --tests com.example.chatbar.domain.card.R01MigrationReadObservationTest.everyDirtySpeakerReadGrowth --tests com.example.chatbar.domain.card.R01MigrationReadObservationTest.dirtyWorldBookBindingReadGrowth
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
