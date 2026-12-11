@@ -449,6 +449,8 @@ class JsonFileStorage(private val context: Context) {
                 return@withContext false
             }
             checkAdmission()
+            // Raw rewrite admission precedes transformation: finish that admitted unit,
+            // as before. Typed writes retain their own pre-move cancellation checks.
             writeJsonFileAtomically(file, write = { output ->
                 openSerializedInput(file).use { input ->
                     val decoder = StandardCharsets.UTF_8.newDecoder()
@@ -464,7 +466,7 @@ class JsonFileStorage(private val context: Context) {
                 check(decodeStoredJson(staged, serializer) == published) {
                     "迁移改动超出预期，原文件已保留"
                 }
-            }, checkActive = checkAdmission, onPublished = { onCurrent?.invoke(published) })
+            }, onPublished = { onCurrent?.invoke(published) })
             val flow = getCacheFlow<T>(entityType)
             flow.value = flow.value + (id to published)
             true
