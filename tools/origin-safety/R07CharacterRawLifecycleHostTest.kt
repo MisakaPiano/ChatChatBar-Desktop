@@ -409,4 +409,45 @@ class R07CharacterRawLifecycleHostTest {
         reopened.restoreDraft(); save(reopened)
         assertRawOwners(cardFile, listOf(null, "right"))
     }
+
+    @Test fun managementDiscardOfMovedDraftRetiresOnlyOwnedPredecessor() {
+        val vm = editor(); val (old, moved) = moveSelectedDraftToNewSlot(vm)
+        val selected = runBlocking { app.editorDraftRepository.getById("character_card_new") }!!
+        assertTrue(runBlocking { app.editorDraftRepository.deleteIfUnchanged(selected) })
+        drive { vm.draftReady && !old.exists() }
+        assertFalse(moved.exists()); assertFalse(cardFile.exists())
+        assertTrue(vm.charactersList.isEmpty())
+    }
+
+    @Test fun trulyEquivalentRawDraftStillAutoCleansAndAllowsNextEdit() {
+        val vm = editor(); vm.charactersList[0] = vm.charactersList[0].copy(profile = "Temporary edit")
+        val file = draft(vm); vm.viewModelScope.cancel()
+        val wrapper = json.parseToJsonElement(file.readText()).jsonObject
+        val payload = wrapper.getValue("characterPayload").jsonObject
+        val people = payload.getValue("characters").jsonArray.toMutableList()
+        people[0] = JsonObject(people[0].jsonObject + ("profile" to JsonPrimitive("First profile")))
+        file.writeText(JsonObject(wrapper + ("characterPayload" to JsonObject(payload + ("characters" to JsonArray(people))))).toString())
+        val reopened = editor(); assertNull(reopened.restoreDraft); assertFalse(file.exists())
+        reopened.charactersList[0] = reopened.charactersList[0].copy(profile = "Valid next edit")
+        draft(reopened); save(reopened); assertRawOwners(cardFile, listOf("left", "right"))
+    }
+
+    @Test fun opaqueWrapperIsKeptUntilExplicitDiscard() {
+        val vm = editor(); vm.charactersList[0] = vm.charactersList[0].copy(profile = "Temporary edit")
+        val file = draft(vm); vm.viewModelScope.cancel()
+        val wrapper = json.parseToJsonElement(file.readText()).jsonObject
+        val payload = wrapper.getValue("characterPayload").jsonObject
+        val people = payload.getValue("characters").jsonArray.toMutableList()
+        people[0] = JsonObject(people[0].jsonObject + ("profile" to JsonPrimitive("First profile")))
+        val changed = JsonObject(wrapper + mapOf(
+            "characterPayload" to JsonObject(payload + ("characters" to JsonArray(people))),
+            "futureWrapper" to JsonObject(mapOf("opaque" to JsonPrimitive("preserve")))))
+        file.writeText(changed.toString())
+        val reopened = editor(); assertNotNull(reopened.restoreDraft); reopened.restoreDraft()
+        draft(reopened)
+        assertEquals("preserve", json.parseToJsonElement(file.readText()).jsonObject
+            .getValue("futureWrapper").jsonObject.getValue("opaque").jsonPrimitive.content)
+        var discarded = false; reopened.discardDraft { discarded = true }; drive { discarded }
+        assertFalse(file.exists()); assertRawOwners(cardFile, listOf("left", "right"))
+    }
 }

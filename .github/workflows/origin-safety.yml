@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: r07-character-v4-revert3
-            source: 0c517abd46ac00caa4f9bb57babe2d8382b01da6
+          - label: r07-character-v5-raw-lifecycle32
+            source: 5875fc4e48cbfec91f3099189287191661eb4fc1
             prepare: prepare-r01-host.py
-            filters: --tests com.example.chatbar.data.repository.R07CharacterRawLifecycleHostTest.revertedDraftCanBeEditedAndSavedAgain --tests com.example.chatbar.data.repository.R07CharacterRawLifecycleHostTest.sameKnownBodyReplacementKeepsNewRowProvenanceThroughColdDraft --tests com.example.chatbar.data.repository.R07CharacterRawLifecycleHostTest.rawOnlyDraftDifferenceIsNotDiscardedAsRedundant
+            filters: --tests com.example.chatbar.data.repository.R07CharacterSaveEntryHostTest --tests com.example.chatbar.data.repository.R07CharacterRawLifecycleHostTest --tests com.example.chatbar.domain.draft.R07DraftSourceOwnershipTest --tests com.example.chatbar.data.repository.R07WorldBookRawLifecycleHostTest.rawDraftSurvivesFreshRepositoriesAndRestoredSave --tests com.example.chatbar.data.repository.R07WorldBookRawLifecycleHostTest.deletedOriginalBeforeFirstDraftCanRestoreAsNewWithoutLosingRawData
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
