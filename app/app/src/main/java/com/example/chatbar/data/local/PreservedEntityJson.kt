@@ -51,7 +51,13 @@ internal object PreservedEntityJson {
     /** Compare unowned payload at declared structural paths, independently of
      * migration-owned IDs/timestamps. No field-name or embedded-string ID guesses. */
     fun unownedFingerprint(source: File, descriptor: SerialDescriptor, json: Json,
-                           checkActive: () -> Unit = {}, ignoredPaths: Set<String> = emptySet()): String {
+                           checkActive: () -> Unit = {}): String =
+        unownedFingerprintIgnoringPaths(source, descriptor, json, emptySet(), checkActive)
+
+    /** Keep the original callback/trailing-lambda API intact. Path exclusions are
+     * an explicit separate operation used by declared payload wrapper witnesses. */
+    fun unownedFingerprintIgnoringPaths(source: File, descriptor: SerialDescriptor, json: Json,
+        ignoredPaths: Set<String>, checkActive: () -> Unit = {}): String {
         val root = Parser(source, json, checkActive).use { it.root(descriptor) }
         return unownedNodeFingerprint(root, source, json, checkActive, ignoredPaths)
     }
