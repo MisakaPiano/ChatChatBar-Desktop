@@ -1,4 +1,4 @@
-name: R07 world migration representation boundaries
+name: R07 scalar representation reuse controls
 on:
   push:
     branches: [validation/android-raw-origin-safety-20261210]
@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: r07-after-scalars17
+          - label: r07-before-ambiguous3
             source: cdcc3d2be295d8d75a1cc2514af8696a14261379
-            prepare: prepare-r07-world-migration.py
-            filters: --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.extractionPreservesUnownedCardAndPersonFields --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.extractedBookAndEntryKeepRawFieldsAndKnownExtensions --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.explicitWorldBookSourceIsNotReplacedByParentCardSource --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.boundOnlyNormalizationRetainsRawCardAndStandaloneBooks --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.collisionCopyKeepsNewRawFieldsAndExistingStandaloneBytes --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.noLegacyReferencesMeansNoRewrite --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.sameContentWithDifferentExplicitWorldSourceStaysSeparate --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.sameContentAndSameWorldSourceReuseExistingBytes --tests com.example.chatbar.domain.card.R07WorldMigrationRepresentationBoundaryTest --tests com.example.chatbar.domain.card.R07WorldMigrationScalarRepresentationTest
+            prepare: prepare-r01-host.py
+            filters: --tests com.example.chatbar.domain.card.R07WorldMigrationAmbiguousContainerTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
