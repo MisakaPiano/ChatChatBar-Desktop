@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: after-r10-successor17
+          - label: counter-r10-162-root2
             source: 16227422b9a39461ce3a99501c9b150bf4ef788c
             prepare: prepare-r10-host.py
-            filters: --tests com.example.chatbar.domain.draft.R10PersistentDraftOwnerHostTest --tests com.example.chatbar.domain.draft.R10ManageDraftOwnerHostTest --tests com.example.chatbar.domain.draft.R10DraftRetirementOwnerTest --tests com.example.chatbar.domain.draft.R10DraftRetirementBoundaryTest --tests com.example.chatbar.domain.draft.R10DraftNamespaceGuardTest
+            filters: --tests com.example.chatbar.domain.draft.R10DraftRootGuardTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
