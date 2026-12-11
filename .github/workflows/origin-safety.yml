@@ -13,14 +13,14 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: counter-pr33-legacy-authority1
-            source: c636b5176148c902c5d608d571b0e79f538f67c5
-            prepare: prepare-r10-host.py
-            filters: --tests com.example.chatbar.domain.draft.R10LegacyRetirementAuthorityHostTest
-          - label: after-pr33-handoff29
+          - label: counter-pr33-weak-physical1
             source: 2418688af393fa1dcc1b4628b4e059150cfc9d88
             prepare: prepare-r10-host.py
-            filters: --tests com.example.chatbar.domain.draft.R10PersistentDraftOwnerHostTest --tests com.example.chatbar.domain.draft.R10ManageDraftOwnerHostTest --tests com.example.chatbar.domain.draft.R10DraftRetirementOwnerTest --tests com.example.chatbar.domain.draft.R10DraftRetirementBoundaryTest --tests com.example.chatbar.domain.draft.R10DraftNamespaceGuardTest --tests com.example.chatbar.domain.draft.R10DraftRootGuardTest --tests com.example.chatbar.domain.draft.R10ActualRetirementHandoffHostTest --tests com.example.chatbar.domain.draft.R10RetirementReplayHostTest --tests com.example.chatbar.domain.draft.R10LegacyRetirementAuthorityHostTest
+            filters: --tests com.example.chatbar.domain.draft.R10WeakRetirementRetryTest
+          - label: after-pr33-handoff30
+            source: 303c9206301dca0952a797d81fed143434c3f7e7
+            prepare: prepare-r10-host.py
+            filters: --tests com.example.chatbar.domain.draft.R10PersistentDraftOwnerHostTest --tests com.example.chatbar.domain.draft.R10ManageDraftOwnerHostTest --tests com.example.chatbar.domain.draft.R10DraftRetirementOwnerTest --tests com.example.chatbar.domain.draft.R10DraftRetirementBoundaryTest --tests com.example.chatbar.domain.draft.R10DraftNamespaceGuardTest --tests com.example.chatbar.domain.draft.R10DraftRootGuardTest --tests com.example.chatbar.domain.draft.R10ActualRetirementHandoffHostTest --tests com.example.chatbar.domain.draft.R10RetirementReplayHostTest --tests com.example.chatbar.domain.draft.R10LegacyRetirementAuthorityHostTest --tests com.example.chatbar.domain.draft.R10WeakRetirementRetryTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
