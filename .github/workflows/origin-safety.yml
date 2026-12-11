@@ -1,4 +1,4 @@
-name: R08 registered media owner shape admission
+name: PR31 shared draft alias namespace protection
 on:
   push:
     branches: [validation/android-raw-origin-safety-20261210]
@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: after-r08-context29
-            source: cc3d2f98fadb6bacf90a7a2315b703e36fdf8afd
-            prepare: prepare-r08-host.py
-            filters: --tests com.example.chatbar.domain.backup.R08MediaOwnerShapeTest --tests com.example.chatbar.domain.backup.R08OwnerProjectionCompatibilityTest --tests com.example.chatbar.domain.backup.R08ReservedOwnerKeyTest --tests com.example.chatbar.domain.backup.BackupJsonStreamTest --tests com.example.chatbar.data.repository.VoiceMessageRepositoryTest.*shared*owner* --tests com.example.chatbar.domain.chat.PlayerAvatarCommittedRetentionTest.globalReplacementReclaimsOnlyTheSupersededCommittedImage --tests com.example.chatbar.domain.chat.PlayerAvatarCommittedRetentionTest.sharedGlobalAndSessionReferenceSurvivesUntilLastSessionIsDeleted --tests com.example.chatbar.domain.chat.PlayerAvatarCommittedRetentionTest.unreadableReferenceStoreKeepsTheCandidateInsteadOfGuessingItIsUnused --tests com.example.chatbar.domain.chat.PlayerAvatarCommittedRetentionTest.aUriAliasInAnotherSessionProtectsTheSamePhysicalImage --tests com.example.chatbar.domain.chat.PlayerAvatarCommittedRetentionTest.activeEditorPinIsRespectedByCharacterCleanup --tests com.example.chatbar.domain.chat.PlayerAvatarCommittedRetentionTest.activeEditorPinIsRespectedByReplyCleanup
+          - label: before-pr31-shared12
+            source: f629cfc4ec04af0984c11fe7663865bd27f73453
+            prepare: prepare-pr31-host.py
+            filters: --tests com.example.chatbar.domain.draft.R09SharedDraftRetentionTest --tests com.example.chatbar.domain.draft.R09SharedDraftSaveHostTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -55,7 +55,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: r08-${{ matrix.label }}-original
+          name: pr31-${{ matrix.label }}-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/r07-evidence/
