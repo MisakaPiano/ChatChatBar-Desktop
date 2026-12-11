@@ -13,6 +13,13 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.MutableStateFlow
+import com.example.chatbar.ui.character.CharacterAutoFillUiState
+import com.example.chatbar.ui.character.CharacterRewriteUiState
+import com.example.chatbar.domain.card.CharacterAutoFillDraft
+import com.example.chatbar.domain.card.CharacterAutoFillCharacterDraft
+import com.example.chatbar.domain.card.CharacterRewriteDraft
+import com.example.chatbar.domain.card.CharacterRewriteCharacterDraft
 import com.example.chatbar.domain.draft.CharacterOpenModalState
 import com.example.chatbar.domain.draft.CharacterOpenModalKind
 import kotlinx.serialization.json.*
@@ -75,6 +82,8 @@ class R07CharacterRawLifecycleHostTest {
         val fixture = when (method.methodName) {
             "emptyUnknownPersonSurvivesOrdinaryMetadataSave" -> input.replace("\"characters\":[", "\"characters\":[{\"id\":\"empty\",\"name\":\"\",\"futurePerson\":{\"owner\":\"hidden\"}},")
             "emptyKnownPlaceholderStillFollowsExistingPruning" -> input.replace("\"characters\":[", "\"characters\":[{\"id\":\"empty\",\"name\":\"\"},")
+            "autoFillDoesNotRebindOpaqueEmptyRowToCreatedPerson", "rewriteDoesNotRebindOpaqueEmptyRowToCreatedPerson" ->
+                input.substringBefore("\"characters\":[") + "\"characters\":[{\"id\":\"empty\",\"name\":\"\",\"futurePerson\":{\"owner\":\"hidden\"}}]}"
             else -> input
         }
         cardFile.parentFile!!.mkdirs(); cardFile.writeText(fixture)
@@ -252,5 +261,29 @@ class R07CharacterRawLifecycleHostTest {
     @Test fun emptyKnownPlaceholderStillFollowsExistingPruning() {
         val vm = editor(); vm.greeting += " changed"
         save(vm); assertRawOwners(cardFile, listOf("left", "right"))
+    }
+
+    @Test fun autoFillDoesNotRebindOpaqueEmptyRowToCreatedPerson() {
+        val vm = editor()
+        @Suppress("UNCHECKED_CAST")
+        val state = vm.javaClass.getDeclaredField("_autoFillState").apply { isAccessible = true }
+            .get(vm) as MutableStateFlow<CharacterAutoFillUiState>
+        state.value = CharacterAutoFillUiState(draft = CharacterAutoFillDraft(characters = listOf(
+            CharacterAutoFillCharacterDraft(name = "Generated", profile = "Synthetic created person"))))
+        vm.applyAutoFillDraft(); save(vm)
+        assertRawOwners(cardFile, listOf("hidden", null))
+        assertEquals("Generated", vm.charactersList.last().name)
+    }
+
+    @Test fun rewriteDoesNotRebindOpaqueEmptyRowToCreatedPerson() {
+        val vm = editor()
+        @Suppress("UNCHECKED_CAST")
+        val state = vm.javaClass.getDeclaredField("_rewriteState").apply { isAccessible = true }
+            .get(vm) as MutableStateFlow<CharacterRewriteUiState>
+        state.value = CharacterRewriteUiState(draft = CharacterRewriteDraft(characters = listOf(
+            CharacterRewriteCharacterDraft(name = "Generated", profile = "Synthetic created person"))))
+        vm.applyRewriteDraft(); save(vm)
+        assertRawOwners(cardFile, listOf("hidden", null))
+        assertEquals("Generated", vm.charactersList.last().name)
     }
 }

@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: r07-character-v2-empty-person2
-            source: 427c08d42ec127705c671346ebb317d4a4e7c4bd
+          - label: r07-character-v3-preservation18
+            source: 08f7ae8bc0b0ab1b590a5ee1d25cbaa30784b478
             prepare: prepare-r01-host.py
-            filters: --tests com.example.chatbar.data.repository.R07CharacterRawLifecycleHostTest.emptyUnknownPersonSurvivesOrdinaryMetadataSave --tests com.example.chatbar.data.repository.R07CharacterRawLifecycleHostTest.emptyKnownPlaceholderStillFollowsExistingPruning
+            filters: --tests com.example.chatbar.data.repository.R07CharacterSaveEntryHostTest --tests com.example.chatbar.data.repository.R07CharacterRawLifecycleHostTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
