@@ -141,4 +141,28 @@ class WorldBookMigrationPreservationTest {
         assertEquals(json.parseToJsonElement(raw).jsonObject["futureBook"], json.parseToJsonElement(f.bookFile("legacy-book").readText()).jsonObject["futureBook"])
     }
 
+
+    @Test fun sameContentWithDifferentExplicitWorldSourceStaysSeparate(): Unit = runBlocking {
+        val f = Fixture(card(parent = "null"))
+        val standalone = book().replace("child-world-source", "standalone-world-source")
+        f.bookFile("legacy-book").apply { parentFile!!.mkdirs(); writeText(standalone) }
+        val before = f.bookFile("legacy-book").readBytes()
+        f.migrate()
+        val id = f.cards.getById("card")!!.worldBookIds.single()
+        assertNotEquals("A distinct explicit world-book source cannot be erased by same-body reuse", "legacy-book", id)
+        assertEquals("child-world-source", f.books.getById(id)!!.sourcePresetKey)
+        assertEquals(7, f.books.getById(id)!!.sourcePresetVersion)
+        assertArrayEquals(before, f.bookFile("legacy-book").readBytes())
+    }
+    @Test fun sameContentAndSameWorldSourceReuseExistingBytes(): Unit = runBlocking {
+        val f = Fixture(card())
+        f.bookFile("legacy-book").apply { parentFile!!.mkdirs(); writeText(book()) }
+        val before = f.bookFile("legacy-book").readBytes()
+        f.migrate()
+        assertEquals(listOf("legacy-book"), f.cards.getById("card")!!.worldBookIds)
+        assertEquals("child-world-source", f.books.getById("legacy-book")!!.sourcePresetKey)
+        assertEquals(7, f.books.getById("legacy-book")!!.sourcePresetVersion)
+        assertArrayEquals(before, f.bookFile("legacy-book").readBytes())
+    }
+
 }

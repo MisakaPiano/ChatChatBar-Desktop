@@ -1,4 +1,4 @@
-name: R01 scoped publication normal and raw controls
+name: R07 world migration representation boundaries
 on:
   push:
     branches: [validation/android-raw-origin-safety-20261210]
@@ -13,10 +13,14 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: after-r01-private-world-partial1
-            source: b70df5332c2ababd6fbd923bb4faba02be3f8d5f
-            prepare: prepare-r01-host.py
-            filters: --tests com.example.chatbar.domain.card.R01WorldMigrationPartialProgressTest
+          - label: r07-before-migration12
+            source: 8bd963611d095c5c5c917509b0656cebfe3ffb27
+            prepare: prepare-r07-world-migration.py
+            filters: --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.extractionPreservesUnownedCardAndPersonFields --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.extractedBookAndEntryKeepRawFieldsAndKnownExtensions --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.explicitWorldBookSourceIsNotReplacedByParentCardSource --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.boundOnlyNormalizationRetainsRawCardAndStandaloneBooks --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.collisionCopyKeepsNewRawFieldsAndExistingStandaloneBytes --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.noLegacyReferencesMeansNoRewrite --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.sameContentWithDifferentExplicitWorldSourceStaysSeparate --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.sameContentAndSameWorldSourceReuseExistingBytes --tests com.example.chatbar.domain.card.R07WorldMigrationRepresentationBoundaryTest
+          - label: r07-after-migration12
+            source: f976bb3538f792bf7fae0831911de2133fb756fd
+            prepare: prepare-r07-world-migration.py
+            filters: --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.extractionPreservesUnownedCardAndPersonFields --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.extractedBookAndEntryKeepRawFieldsAndKnownExtensions --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.explicitWorldBookSourceIsNotReplacedByParentCardSource --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.boundOnlyNormalizationRetainsRawCardAndStandaloneBooks --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.collisionCopyKeepsNewRawFieldsAndExistingStandaloneBytes --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.noLegacyReferencesMeansNoRewrite --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.sameContentWithDifferentExplicitWorldSourceStaysSeparate --tests com.example.chatbar.domain.card.WorldBookMigrationPreservationTest.sameContentAndSameWorldSourceReuseExistingBytes --tests com.example.chatbar.domain.card.R07WorldMigrationRepresentationBoundaryTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -55,7 +59,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: r01-${{ matrix.label }}-original
+          name: r07-${{ matrix.label }}-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/r07-evidence/
