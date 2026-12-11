@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: before-pr33-handoff3
-            source: 57794e67fedcbc7703b4c8bdf34edd40e7e78d49
+          - label: after-pr33-handoff28
+            source: c636b5176148c902c5d608d571b0e79f538f67c5
             prepare: prepare-r10-host.py
-            filters: --tests com.example.chatbar.domain.draft.R10ActualRetirementHandoffHostTest
+            filters: --tests com.example.chatbar.domain.draft.R10PersistentDraftOwnerHostTest --tests com.example.chatbar.domain.draft.R10ManageDraftOwnerHostTest --tests com.example.chatbar.domain.draft.R10DraftRetirementOwnerTest --tests com.example.chatbar.domain.draft.R10DraftRetirementBoundaryTest --tests com.example.chatbar.domain.draft.R10DraftNamespaceGuardTest --tests com.example.chatbar.domain.draft.R10DraftRootGuardTest --tests com.example.chatbar.domain.draft.R10ActualRetirementHandoffHostTest --tests com.example.chatbar.domain.draft.R10RetirementReplayHostTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
