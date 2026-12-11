@@ -1,4 +1,4 @@
-name: R07 migration owned-field and source compatibility
+name: R07 default presence and declared-alias controls
 on:
   push:
     branches: [validation/android-raw-origin-safety-20261210]
@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: r07-after-owned-normal25
+          - label: r07-after-default-and-alias3
             source: de7185ca3db4d00614dcc19b4aec6d76de81f23b
             prepare: prepare-r01-host.py
-            filters: --tests com.example.chatbar.domain.card.WorldBookSourcePreservationTest --tests com.example.chatbar.domain.card.WorldBookBlankSourceBoundaryTest --tests com.example.chatbar.domain.card.R07WorldMigrationOwnedMetadataBoundaryTest
+            filters: --tests com.example.chatbar.domain.card.R07WorldMigrationOwnedMetadataBoundaryTest.extraDeclaredDefaultsInTargetDoNotBlockSourceOmissions --tests com.example.chatbar.domain.card.R07WorldMigrationDeclaredAliasBoundaryTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key

@@ -49,8 +49,9 @@ class R07WorldMigrationOwnedMetadataBoundaryTest {
 
     @Test fun extraDeclaredDefaultsInTargetDoNotBlockSourceOmissions():Unit=runBlocking {
         val f=Fixture("""{"id":"w","name":"W","entries":[],"createdAt":1,"updatedAt":1}""")
-        f.books.save(WorldBook("w","W",createdAt=1,updatedAt=1))
+        f.existing.apply{parentFile!!.mkdirs();writeText("""{"id":"w","name":"W","description":"","entries":[],"createdAt":1,"updatedAt":1}""")}
         assertTrue(f.existing.readText().contains("\"description\":\"\""))
+        assertEquals(f.cards.getById("c",true)!!.characterBook,f.books.getById("w",true))
         val before=f.existing.readBytes();f.run()
         assertEquals("w",f.id());assertArrayEquals(before,f.existing.readBytes())
         assertEquals(1,f.books.getAll().size)
