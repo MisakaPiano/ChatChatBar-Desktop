@@ -461,8 +461,15 @@ class CharacterEditViewModel(
         fun origins() = source?.let { EntityItemOrigins(it, mapOf(
             "/characters" to characters.origins, "/customDocuments" to documents.origins)) }
     }
+    private fun persistedPersonPositions() = charactersList.indices.filter {
+        !CharacterPlaceholderPolicy.isEmpty(charactersList[it]) || characterRows.hasUnowned(it)
+    }
+    private fun unownedPeople(witnesses: List<String>): List<Boolean> = witnesses.map {
+        // Empty unowned token stream is SHA-256(empty); known DTO fields do not contribute.
+        it != "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
     private fun captureOrigins() = CapturedOrigins(editSource,
-        characterRows.snapshot(charactersList.indices.filter { !CharacterPlaceholderPolicy.isEmpty(charactersList[it]) }),
+        characterRows.snapshot(persistedPersonPositions()),
         documentRows.snapshot())
     private fun adoptOrigins(source: EntityEditSource, captured: CapturedOrigins) {
         check(characterRows.adoptPublished(captured.characters) && documentRows.adoptPublished(captured.documents)) {
@@ -597,14 +604,14 @@ class CharacterEditViewModel(
                 baseUnownedHash = cardRecord?.unownedFingerprint
                 baseCard = card
                 if (card != null) {
-                    applyCard(card, cardRecord?.source)
+                    applyCard(card, cardRecord?.source, cardRecord?.itemWitnesses?.get("characters").orEmpty())
                 } else {
                     sourceDeleted = draft != null
                 }
                 if (draft != null) {
                     if (card == null) {
                         loadedDraft = draft
-                        draft.characterPayload?.let { applyCard(it, checkNotNull(draftRecord).source.copy(payloadField = "characterPayload")) }
+                        draft.characterPayload?.let { applyCard(it, checkNotNull(draftRecord).source.copy(payloadField = "characterPayload"), draftRecord.itemWitnesses["characters"].orEmpty()) }
                         baseUnownedHash = draft.characterBaseUnownedHash
                         restoreOpenModal(draft.openModalState)
                         pendingDeletedAssets.addAll(draft.pendingDeletedAssets)
@@ -624,7 +631,7 @@ class CharacterEditViewModel(
                 val newDraft = newRecord?.value
                 if (newDraft?.characterPayload != null) {
                     loadedDraft = newDraft
-                    applyCard(newDraft.characterPayload, checkNotNull(newRecord).source.copy(payloadField = "characterPayload"))
+                    applyCard(newDraft.characterPayload, checkNotNull(newRecord).source.copy(payloadField = "characterPayload"), newRecord.itemWitnesses["characters"].orEmpty())
                     baseUnownedHash = newDraft.characterBaseUnownedHash
                     restoreOpenModal(newDraft.openModalState)
                     pendingDeletedAssets.addAll(newDraft.pendingDeletedAssets)
@@ -641,7 +648,8 @@ class CharacterEditViewModel(
             loadedDraft = draft
             ignoredDraft = null
             draft.characterPayload?.let { applyCard(it,
-                checkNotNull(representationDrafts.sourceOf(draft)).copy(payloadField = "characterPayload")) }
+                checkNotNull(representationDrafts.sourceOf(draft)).copy(payloadField = "characterPayload"),
+                representationDrafts.itemWitnessesOf(draft)["characters"].orEmpty()) }
             baseUnownedHash = draft.characterBaseUnownedHash
             restoreOpenModal(draft.openModalState)
             pendingDeletedAssets.clear()
@@ -698,7 +706,7 @@ class CharacterEditViewModel(
                     ignoredDraft = null
                     baseCard = savedCard
                     _indexingStatus.value = null
-                    applyCard(savedCard, savedRecord?.source)
+                    applyCard(savedCard, savedRecord?.source, savedRecord?.itemWitnesses?.get("characters").orEmpty())
                     baseUnownedHash = savedRecord?.unownedFingerprint
                     draftSavedAt = null
                     sourceDeleted = false
@@ -858,7 +866,8 @@ class CharacterEditViewModel(
             avatar = effectiveCard.avatar
             chatBackground = effectiveCard.chatBackground
             chatBackgroundImages = effectiveCard.chatBackgroundImages
-            characterRows.reset(effectiveCard.characters, effectiveCard.characters.indices.toList())
+            characterRows.reset(effectiveCard.characters, effectiveCard.characters.indices.toList(),
+                unownedPeople(effectiveRecord.itemWitnesses["characters"].orEmpty()))
             documentRows.reset(effectiveCard.customDocuments, effectiveCard.customDocuments.indices.toList())
             openModalState = null
             restoredOpenModalState = null
@@ -1065,7 +1074,7 @@ class CharacterEditViewModel(
     private fun modalForDraft(): CharacterOpenModalState? = openModalState?.let { state ->
         if (state.kind != CharacterOpenModalKind.CHARACTER) state
         else {
-            val visible = charactersList.indices.filter { !CharacterPlaceholderPolicy.isEmpty(charactersList[it]) }
+            val visible = persistedPersonPositions()
             val row = editingPersonToken?.let(characterRows::indexOfToken)
             state.copy(characterRowIndex = row?.let(visible::indexOf)?.takeIf { it >= 0 },
                 characterIsNew = editingPersonIsNew)
@@ -1482,6 +1491,16 @@ class CharacterEditViewModel(
         )
     }
 
+    private fun applyPersonPolicyResult(output: List<CharacterInfo>, keptInputPositions: List<Int>) {
+        require(output.size >= keptInputPositions.size)
+        val kept = keptInputPositions.withIndex().associate { it.value to it.index }
+        val oldPositions = charactersList.indices.filter { it in kept ||
+            (CharacterPlaceholderPolicy.isEmpty(charactersList[it]) && characterRows.hasUnowned(it)) }
+        val existing = oldPositions.map { index -> kept[index]?.let(output::get) ?: charactersList[index] }
+        val created = output.drop(keptInputPositions.size)
+        characterRows.replaceFromOperation(existing + created, oldPositions + List(created.size) { null })
+    }
+
     fun applyAutoFillDraft() {
         val state = _autoFillState.value
         val draft = state.draft ?: return
@@ -1490,7 +1509,8 @@ class CharacterEditViewModel(
             return
         }
         val inputPositions = charactersList.indices.filter { !CharacterPlaceholderPolicy.isEmpty(charactersList[it]) }
-        val merged = characterAutoFillService.mergeInto(buildCurrentCard(markDirty = false), draft)
+        val aiInput = buildCurrentCard(markDirty = false).copy(characters = inputPositions.map { charactersList[it] })
+        val merged = characterAutoFillService.mergeInto(aiInput, draft)
         name = merged.name
         greeting = merged.greeting
         basicSetting = merged.basicSetting
@@ -1498,8 +1518,7 @@ class CharacterEditViewModel(
         defaultImageNegativePrompt = PromptTemplates.effectiveCharacterNaiNegativePrompt(
             merged.defaultImageNegativePrompt
         )
-        characterRows.replaceFromOperation(merged.characters,
-            inputPositions + List(merged.characters.size - inputPositions.size) { null })
+        applyPersonPolicyResult(merged.characters, inputPositions)
         state.coverImage.path?.takeIf(String::isNotBlank)?.let { path ->
             avatar = state.coverImage.avatarPath ?: path
             setDefaultChatBackground(path)
@@ -2404,7 +2423,8 @@ class CharacterEditViewModel(
         val keptPositions = charactersList.indices.filter {
             !CharacterPlaceholderPolicy.isEmpty(charactersList[it]) && charactersList[it].id !in deletedIds
         }
-        val merged = characterRewriteService.mergeInto(buildCurrentCard(markDirty = false), draft)
+        val aiInput = buildCurrentCard(markDirty = false).copy(characters = charactersList.filterNot(CharacterPlaceholderPolicy::isEmpty))
+        val merged = characterRewriteService.mergeInto(aiInput, draft)
         name = merged.name
         greeting = merged.greeting
         basicSetting = merged.basicSetting
@@ -2414,8 +2434,7 @@ class CharacterEditViewModel(
         )
         freeformCharacterText = merged.freeformCharacterText
         if (editMode == CharacterEditMode.STRUCTURED) {
-            characterRows.replaceFromOperation(merged.characters,
-                keptPositions + List(merged.characters.size - keptPositions.size) { null })
+            applyPersonPolicyResult(merged.characters, keptPositions)
         }
         state.coverImage.path?.takeIf(String::isNotBlank)?.let { path ->
             avatar = state.coverImage.avatarPath ?: path
@@ -2842,7 +2861,7 @@ class CharacterEditViewModel(
         }
     }
 
-    private fun applyCard(savedCard: CharacterCard?, source: EntityEditSource? = null) {
+    private fun applyCard(savedCard: CharacterCard?, source: EntityEditSource? = null, personWitnesses: List<String> = emptyList()) {
         val card = savedCard ?: CharacterCard.create(name = "")
         _characterCard.value = savedCard
         name = card.name
@@ -2871,8 +2890,10 @@ class CharacterEditViewModel(
         momentsEnabled = card.momentsEnabled
         defaultNovelAiImageModel = card.defaultNovelAiImageModel
         defaultImageGenerationSettings = card.defaultImageGenerationSettings
-        val visiblePositions = card.characters.indices.filter { !CharacterPlaceholderPolicy.isEmpty(card.characters[it]) }
-        characterRows.reset(visiblePositions.map(card.characters::get), visiblePositions.map { it.takeIf { source != null } })
+        val unowned = if (source == null) List(card.characters.size) { false } else unownedPeople(personWitnesses)
+        check(unowned.size == card.characters.size) { "人物原文字段来源不完整，请重新打开" }
+        val visiblePositions = card.characters.indices.filter { !CharacterPlaceholderPolicy.isEmpty(card.characters[it]) || unowned[it] }
+        characterRows.reset(visiblePositions.map(card.characters::get), visiblePositions.map { it.takeIf { source != null } }, visiblePositions.map(unowned::get))
         documentRows.reset(card.customDocuments, card.customDocuments.indices.map { it.takeIf { source != null } })
         editSource = source
         retainedSources.keepOnly(source?.retained)
@@ -3010,9 +3031,8 @@ class CharacterEditViewModel(
     private fun buildCurrentCard(markDirty: Boolean): CharacterCard {
         val now = System.currentTimeMillis()
         val base = _characterCard.value
-        val normalizedCharacters = charactersList
-            .filterNot(CharacterPlaceholderPolicy::isEmpty)
-            .map { character -> character.copy(name = NamePolicy.normalize(character.name)) }
+        val normalizedCharacters = persistedPersonPositions()
+            .map { index -> charactersList[index].let { character -> character.copy(name = NamePolicy.normalize(character.name)) } }
         val dirtyStatus = if (markDirty) RagIndexStatus.NOT_INDEXED.name else base?.ragIndexStatus ?: RagIndexStatus.NOT_INDEXED.name
         val dirtyMessage = if (markDirty) "RAG 索引待重建" else base?.ragIndexMessage
         return base?.copy(

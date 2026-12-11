@@ -14,6 +14,8 @@ internal class EditorDraftSnapshots {
 
     fun rememberSource(record: EntityEditRecord<EditorDraft>) { sources[record.value.id] = record }
     fun sourceOf(draft: EditorDraft): EntityEditSource? = sources[draft.id]?.takeIf { it.value == draft }?.source
+    fun itemWitnessesOf(draft: EditorDraft): Map<String, List<String>> =
+        sources[draft.id]?.takeIf { it.value == draft }?.itemWitnesses.orEmpty()
 
     suspend fun saveWorldBook(repository: EditorDraftRepository, draft: EditorDraft, expected: EditorDraft?,
         origins: EntityItemOrigins?, checkCommitAllowed: () -> Unit

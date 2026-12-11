@@ -1,5 +1,6 @@
 package com.example.chatbar.data.repository
 
+import com.example.chatbar.data.local.PreservedEntityJson
 import com.example.chatbar.data.local.JsonFileStorage
 import com.example.chatbar.data.local.EntityEditRecord
 import com.example.chatbar.data.local.EntityEditSource
@@ -76,9 +77,17 @@ class EditorDraftRepository(
     suspend fun getLatestNew(type: EditorDraftType): EditorDraft? =
         getAll().firstOrNull { it.entityType == type && it.isNew }
 
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     internal suspend fun getForEdit(id: String): EntityEditRecord<EditorDraft>? {
         initialize()
-        return storage.loadEntityForEdit(ENTITY_TYPE, id, EditorDraft.serializer()) { it.id }
+        val record = storage.loadEntityForEdit(ENTITY_TYPE, id, EditorDraft.serializer()) { it.id } ?: return null
+        if (record.value.entityType != EditorDraftType.CHARACTER_CARD || record.value.characterPayload == null) return record
+        // Revalidate this exact wrapper under its lock; no mixed DTO/raw versions.
+        return storage.withEntityRepresentations(setOf(ENTITY_TYPE)) {
+            val (raw, _) = characterCardEditPayload(record.source.copy(payloadField = "characterPayload"), json)
+            record.copy(itemWitnesses = mapOf("characters" to PreservedEntityJson.unownedArrayItemFingerprints(
+                raw, "characters", CharacterCard.serializer().descriptor, json)))
+        }
     }
 
     internal suspend fun getForTargetForEdit(type: EditorDraftType, targetId: String?) =

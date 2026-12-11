@@ -82,7 +82,7 @@ class CharacterRepository(private val storage: JsonFileStorage) {
 
     internal suspend fun getForEdit(id: String, owner: RetainedEntitySource.Owner? = null) =
         storage.loadEntityForEdit(ENTITY_TYPE, id, CharacterCard.serializer(),
-            captureUnownedFingerprint = true, retainedSourceOwner = owner) { it.id }
+            arrayWitnesses = setOf("characters"), captureUnownedFingerprint = true, retainedSourceOwner = owner) { it.id }
 
     /** Carries the exact published representation back to the editor. A later
      * read of this identity must not be mistaken for this operation's receipt. */

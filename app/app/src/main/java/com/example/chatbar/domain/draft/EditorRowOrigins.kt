@@ -5,7 +5,7 @@ import java.util.UUID
 
 /** Position provenance follows actual mutations, never edited body/ID equality. */
 internal class EditorRowOrigins<T> : AbstractMutableList<T>() {
-    private data class Row<T>(val value: T, val origin: Int?, val token: String = UUID.randomUUID().toString())
+    private data class Row<T>(val value: T, val origin: Int?, val hasUnowned: Boolean = false, val token: String = UUID.randomUUID().toString())
     data class Snapshot(val tokens: List<String>, val origins: List<Int?>, val generation: Long)
     private val rows = mutableStateListOf<Row<T>>()
     private var generation = 0L
@@ -16,12 +16,13 @@ internal class EditorRowOrigins<T> : AbstractMutableList<T>() {
     }
     override fun add(index: Int, element: T) { rows.add(index, Row(element, null)) }
     override fun removeAt(index: Int): T = rows.removeAt(index).value
-    fun reset(values: List<T>, sourceIndices: List<Int?>) {
-        require(values.size == sourceIndices.size)
+    fun reset(values: List<T>, sourceIndices: List<Int?>, unowned: List<Boolean> = List(values.size) { false }) {
+        require(values.size == sourceIndices.size && values.size == unowned.size)
         generation++
-        val replacements = values.mapIndexed { index, value -> Row(value, sourceIndices[index]) }
+        val replacements = values.mapIndexed { index, value -> Row(value, sourceIndices[index], unowned[index]) }
         rows.clear(); rows.addAll(replacements)
     }
+    fun hasUnowned(index: Int): Boolean = rows[index].hasUnowned
     fun tokenAt(index: Int): String = rows[index].token
     fun indexOfToken(token: String): Int = rows.indexOfFirst { it.token == token }
     fun snapshot(indices: List<Int> = rows.indices.toList()) = Snapshot(
