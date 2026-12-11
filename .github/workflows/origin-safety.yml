@@ -1,4 +1,4 @@
-name: R07 default presence and declared-alias controls
+name: R07 Character actual Save and durable draft baseline
 on:
   push:
     branches: [validation/android-raw-origin-safety-20261210]
@@ -13,10 +13,14 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: r07-after-default-and-alias3
-            source: de7185ca3db4d00614dcc19b4aec6d76de81f23b
+          - label: r07-character-upstream-entry3
+            source: 1848abb7596cc1cfd31010334b8b274da0859d13
             prepare: prepare-r01-host.py
-            filters: --tests com.example.chatbar.domain.card.R07WorldMigrationOwnedMetadataBoundaryTest.extraDeclaredDefaultsInTargetDoNotBlockSourceOmissions --tests com.example.chatbar.domain.card.R07WorldMigrationDeclaredAliasBoundaryTest
+            filters: --tests com.example.chatbar.data.repository.R07CharacterSaveEntryHostTest
+          - label: r07-character-core-entry3
+            source: 279aca3a1fd760cc4ee33aee14f528e47ee48852
+            prepare: prepare-r01-host.py
+            filters: --tests com.example.chatbar.data.repository.R07CharacterSaveEntryHostTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
