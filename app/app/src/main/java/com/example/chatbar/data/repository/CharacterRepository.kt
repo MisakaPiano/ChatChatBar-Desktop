@@ -145,6 +145,10 @@ class CharacterRepository(private val storage: JsonFileStorage) {
         throw IOException("角色卡已保存，但随后内容又变化，请重新打开；未覆盖较新数据")
     }
 
+    internal fun sameEditorUserContent(left: CharacterCard, right: CharacterCard): Boolean =
+        withoutDerivedState(left).copy(pendingSpeakerRenameTasks = emptyList()) ==
+            withoutDerivedState(right).copy(pendingSpeakerRenameTasks = emptyList())
+
     /** These fields are outputs of indexing, not a concurrent user edit. */
     private fun withoutDerivedState(card: CharacterCard) = card.copy(
         updatedAt = 0, ragIndexStatus = "", ragIndexDone = 0, ragIndexTotal = 0,

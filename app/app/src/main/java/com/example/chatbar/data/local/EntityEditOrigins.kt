@@ -14,7 +14,11 @@ internal data class EntityEditSource(
 internal data class EntityEditRecord<T>(val value: T, val source: EntityEditSource,
     /** Optional in-memory row witnesses read under the same source lock. */
     val itemWitnesses: Map<String, List<String>> = emptyMap(),
-    val unownedFingerprint: String? = null)
+    val unownedFingerprint: String? = null,
+    /** Declared payload + remaining wrapper, witnessed under the same raw lock. */
+    val payloadWitnesses: Map<String, EntityPayloadWitness> = emptyMap())
+
+internal data class EntityPayloadWitness(val unownedFingerprint: String, val wrapperUnownedFingerprint: String)
 
 /** Each output item names its original index; null denotes a genuinely new item.
  * UI/draft callers must preserve actual operation provenance. Matching contents

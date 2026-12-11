@@ -9,6 +9,8 @@ internal class EditorRowOrigins<T> : AbstractMutableList<T>() {
     data class Snapshot(val tokens: List<String>, val origins: List<Int?>, val generation: Long)
     private val rows = mutableStateListOf<Row<T>>()
     private var generation = 0L
+    private var baselineTokens: List<String> = emptyList()
+    fun hasStructureChanges(): Boolean = rows.map { it.token } != baselineTokens
     override val size: Int get() = rows.size
     override fun get(index: Int): T = rows[index].value
     override fun set(index: Int, element: T): T {
@@ -21,15 +23,17 @@ internal class EditorRowOrigins<T> : AbstractMutableList<T>() {
         generation++
         val replacements = values.mapIndexed { index, value -> Row(value, sourceIndices[index], unowned[index]) }
         rows.clear(); rows.addAll(replacements)
+        baselineTokens = rows.map { it.token }
     }
     fun hasUnowned(index: Int): Boolean = rows[index].hasUnowned
     fun tokenAt(index: Int): String = rows[index].token
     fun indexOfToken(token: String): Int = rows.indexOfFirst { it.token == token }
     fun snapshot(indices: List<Int> = rows.indices.toList()) = Snapshot(
         indices.map { rows[it].token }, indices.map { rows[it].origin }, generation)
-    fun adoptPublished(saved: Snapshot): Boolean {
+    fun adoptPublished(saved: Snapshot, publishedPositions: List<Int?> = saved.tokens.indices.toList()): Boolean {
         if (saved.generation != generation) return false
-        val indices = saved.tokens.withIndex().associate { it.value to it.index }
+        require(saved.tokens.size == publishedPositions.size)
+        val indices = saved.tokens.zip(publishedPositions).toMap()
         for (i in rows.indices) rows[i] = rows[i].copy(origin = indices[rows[i].token])
         return true
     }

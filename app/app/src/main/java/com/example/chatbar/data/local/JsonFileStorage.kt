@@ -580,9 +580,9 @@ class JsonFileStorage(private val context: Context) {
             return copy
         }
 
-        fun <T : Any> fingerprint(file: File, serializer: KSerializer<T>): String {
+        fun <T : Any> fingerprint(file: File, serializer: KSerializer<T>, ignoredPaths: Set<String> = emptySet()): String {
             check(open); checkActive()
-            return PreservedEntityJson.unownedFingerprint(file, serializer.descriptor, json, checkActive)
+            return PreservedEntityJson.unownedFingerprint(file, serializer.descriptor, json, checkActive, ignoredPaths)
         }
 
         fun <T : Any> retainedScalars(file: File, serializer: KSerializer<T>, ignoredPaths: Set<String>): Map<String, List<String>>? {

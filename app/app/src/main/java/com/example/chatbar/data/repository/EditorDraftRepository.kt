@@ -2,6 +2,7 @@ package com.example.chatbar.data.repository
 
 import com.example.chatbar.data.local.PreservedEntityJson
 import com.example.chatbar.data.local.JsonFileStorage
+import com.example.chatbar.data.local.EntityPayloadWitness
 import com.example.chatbar.data.local.EntityEditRecord
 import com.example.chatbar.data.local.EntityEditSource
 import com.example.chatbar.data.local.EntityItemOrigins
@@ -31,6 +32,7 @@ class EditorDraftRepository(
 ) {
     companion object {
         private const val ENTITY_TYPE = "edit_drafts"
+        private const val EMPTY_UNOWNED = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
         fun draftId(type: EditorDraftType, targetId: String?): String {
             val suffix = targetId?.takeIf { it.isNotBlank() } ?: "new"
@@ -86,7 +88,10 @@ class EditorDraftRepository(
         return storage.withEntityRepresentations(setOf(ENTITY_TYPE)) {
             val (raw, _) = characterCardEditPayload(record.source.copy(payloadField = "characterPayload"), json)
             record.copy(itemWitnesses = mapOf("characters" to PreservedEntityJson.unownedArrayItemFingerprints(
-                raw, "characters", CharacterCard.serializer().descriptor, json)))
+                raw, "characters", CharacterCard.serializer().descriptor, json)),
+                payloadWitnesses = mapOf("characterPayload" to EntityPayloadWitness(
+                    fingerprint(raw, CharacterCard.serializer()),
+                    fingerprint(sourceFile(record.source), EditorDraft.serializer(), setOf("/characterPayload")))))
         }
     }
 
@@ -167,16 +172,19 @@ class EditorDraftRepository(
                 if (origins == null) {
                     require(prior == null) { "已有草稿没有原文来源，未覆盖" }
                     publishNew(ENTITY_TYPE, destination, normalized, EditorDraft.serializer(), projection::published, checkCommitAllowed)
+                        .copy(payloadWitnesses = mapOf("characterPayload" to EntityPayloadWitness(EMPTY_UNOWNED, EMPTY_UNOWNED)))
                 } else {
                     val (sourceRaw, beforePayload) = characterCardEditPayload(origins.source, json, boundTargetId = normalized.targetId)
                     val rendered = renderEditedRepresentation(sourceRaw, beforePayload,
                         checkNotNull(normalized.characterPayload), CharacterCard.serializer(), origins)
+                    val witness = EntityPayloadWitness(fingerprint(rendered, CharacterCard.serializer()),
+                        prior?.let { fingerprint(file(ENTITY_TYPE, it.id), EditorDraft.serializer(), setOf("/characterPayload")) } ?: EMPTY_UNOWNED)
                     publishWithRawFields(ENTITY_TYPE, destination, normalized, EditorDraft.serializer(),
                         prior?.let { file(ENTITY_TYPE, it.id) }, prior,
                         normalized.copy(characterPayload = prior?.characterPayload ?: normalized.characterPayload),
                         mapOf("characterPayload" to rendered), projection::published,
                         fieldSources = mapOf("characterPayload" to origins.source), containerSource = expectedSource,
-                        checkCommitAllowed = checkCommitAllowed, requireMissing = destination != expectedId)
+                        checkCommitAllowed = checkCommitAllowed, requireMissing = destination != expectedId).copy(payloadWitnesses = mapOf("characterPayload" to witness))
                 }
             }
         }

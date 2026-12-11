@@ -51,9 +51,9 @@ internal object PreservedEntityJson {
     /** Compare unowned payload at declared structural paths, independently of
      * migration-owned IDs/timestamps. No field-name or embedded-string ID guesses. */
     fun unownedFingerprint(source: File, descriptor: SerialDescriptor, json: Json,
-                           checkActive: () -> Unit = {}): String {
+                           checkActive: () -> Unit = {}, ignoredPaths: Set<String> = emptySet()): String {
         val root = Parser(source, json, checkActive).use { it.root(descriptor) }
-        return unownedNodeFingerprint(root, source, json, checkActive)
+        return unownedNodeFingerprint(root, source, json, checkActive, ignoredPaths)
     }
 
     /** Same unowned-byte contract, relative to each declared array item.
@@ -125,7 +125,8 @@ internal object PreservedEntityJson {
     }
 
 
-    private fun unownedNodeFingerprint(root: Node, source: File, json: Json, checkActive: () -> Unit): String {
+    private fun unownedNodeFingerprint(root: Node, source: File, json: Json, checkActive: () -> Unit,
+        ignoredPaths: Set<String> = emptySet()): String {
         val digest = MessageDigest.getInstance("SHA-256")
         val sink = object : OutputStream() {
             override fun write(value: Int) { digest.update(value.toByte()) }
@@ -135,6 +136,8 @@ internal object PreservedEntityJson {
         RandomAccessFile(source, "r").use { file ->
             val renderer = Renderer(file, sink, json, checkActive)
             fun visit(node: Node, path: String) {
+                checkActive()
+                if (path in ignoredPaths) return
                 node.members?.forEach { member ->
                     if (member.logical == null) {
                         val bytes = path.toByteArray(Charsets.UTF_8)

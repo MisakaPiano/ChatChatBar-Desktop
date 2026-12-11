@@ -278,6 +278,8 @@ private data class CharacterAvatarPromptInput(
     val characterPrompt: String
 )
 
+private const val EMPTY_EDITOR_UNOWNED = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
 class CharacterEditViewModel(
     private val characterId: String?,
     routeDraftId: String
@@ -453,6 +455,8 @@ class CharacterEditViewModel(
     private var editingPersonToken: String? = null
     private var editingPersonIsNew = false
     private var baseUnownedHash: String? = null
+    private var currentPayloadUnownedHash: String? = null
+    private var basePersonWitnesses: List<String> = emptyList()
     private var activeCharacterId: String? = characterId
     private data class CapturedOrigins(
         val source: EntityEditSource?, val characters: EditorRowOrigins.Snapshot,
@@ -602,6 +606,8 @@ class CharacterEditViewModel(
                 val cardRecord = characterRepository.getForEdit(characterId, retainedSources)
                 val card = cardRecord?.value
                 baseUnownedHash = cardRecord?.unownedFingerprint
+                currentPayloadUnownedHash = baseUnownedHash
+                basePersonWitnesses = cardRecord?.itemWitnesses?.get("characters").orEmpty()
                 baseCard = card
                 if (card != null) {
                     applyCard(card, cardRecord?.source, cardRecord?.itemWitnesses?.get("characters").orEmpty())
@@ -613,6 +619,7 @@ class CharacterEditViewModel(
                         loadedDraft = draft
                         draft.characterPayload?.let { applyCard(it, checkNotNull(draftRecord).source.copy(payloadField = "characterPayload"), draftRecord.itemWitnesses["characters"].orEmpty()) }
                         baseUnownedHash = draft.characterBaseUnownedHash
+                        currentPayloadUnownedHash = draftRecord.payloadWitnesses["characterPayload"]?.unownedFingerprint
                         restoreOpenModal(draft.openModalState)
                         pendingDeletedAssets.addAll(draft.pendingDeletedAssets)
                         pendingDeletedDocumentIds.addAll(draft.pendingDeletedDocumentIds)
@@ -633,6 +640,7 @@ class CharacterEditViewModel(
                     loadedDraft = newDraft
                     applyCard(newDraft.characterPayload, checkNotNull(newRecord).source.copy(payloadField = "characterPayload"), newRecord.itemWitnesses["characters"].orEmpty())
                     baseUnownedHash = newDraft.characterBaseUnownedHash
+                    currentPayloadUnownedHash = newRecord.payloadWitnesses["characterPayload"]?.unownedFingerprint
                     restoreOpenModal(newDraft.openModalState)
                     pendingDeletedAssets.addAll(newDraft.pendingDeletedAssets)
                     pendingDeletedDocumentIds.addAll(newDraft.pendingDeletedDocumentIds)
@@ -651,6 +659,7 @@ class CharacterEditViewModel(
                 checkNotNull(representationDrafts.sourceOf(draft)).copy(payloadField = "characterPayload"),
                 representationDrafts.itemWitnessesOf(draft)["characters"].orEmpty()) }
             baseUnownedHash = draft.characterBaseUnownedHash
+            currentPayloadUnownedHash = representationDrafts.payloadWitnessOf(draft, "characterPayload")?.unownedFingerprint
             restoreOpenModal(draft.openModalState)
             pendingDeletedAssets.clear()
             pendingDeletedAssets.addAll(draft.pendingDeletedAssets)
@@ -705,9 +714,12 @@ class CharacterEditViewModel(
                     loadedDraft = null
                     ignoredDraft = null
                     baseCard = savedCard
+                    activeCharacterId = savedCard?.id
                     _indexingStatus.value = null
                     applyCard(savedCard, savedRecord?.source, savedRecord?.itemWitnesses?.get("characters").orEmpty())
                     baseUnownedHash = savedRecord?.unownedFingerprint
+                    currentPayloadUnownedHash = baseUnownedHash
+                    basePersonWitnesses = savedRecord?.itemWitnesses?.get("characters").orEmpty()
                     draftSavedAt = null
                     sourceDeleted = false
                     saveConflict = false
@@ -721,12 +733,7 @@ class CharacterEditViewModel(
                     restoreDraft = null
                     restoreConflict = false
                 }
-                if (recordAlreadyDeleted) {
-                    // Management owns the selected row and its assets. A recovery draft can have a different target row.
-                    reset()
-                } else {
-                    deleteCharacterDraftAndAssets(loadedDraft ?: restoreDraft) { reset() }
-                }
+                deleteCharacterDraftAndAssets(loadedDraft ?: restoreDraft) { reset() }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -864,7 +871,10 @@ class CharacterEditViewModel(
             }
             val effectiveCard = effectiveRecord.value
             activeCharacterId = effectiveCard.id
+            sourceDeleted = false
             baseUnownedHash = effectiveRecord.unownedFingerprint
+            currentPayloadUnownedHash = baseUnownedHash
+            basePersonWitnesses = effectiveRecord.itemWitnesses["characters"].orEmpty()
             editSource = effectiveRecord.source
             retainedSources.keepOnly(effectiveRecord.source.retained)
             _characterCard.value = effectiveCard
@@ -899,7 +909,7 @@ class CharacterEditViewModel(
 
     private suspend fun completeCommittedDraftCleanup(cleanup: CommittedDraftCleanup): Boolean {
         return try {
-            deleteCharacterDraftAndAssets(cleanup.consumedDraft, requireFileDeletion = true) {
+            val retainedNewer = deleteCharacterDraftAndAssets(cleanup.consumedDraft, requireFileDeletion = true) {
                 // Consumed drafts no longer retain images removed by this save; other drafts still do.
                 cleanupAfterCharacterSave(cleanup.oldCard, cleanup.savedCard)
             }
@@ -912,7 +922,7 @@ class CharacterEditViewModel(
             removedDraftDocuments.clear()
             pendingDeletedDocumentIds.clear()
             committedDraftCleanup = null
-            _indexingStatus.value = null
+            _indexingStatus.value = if (retainedNewer.isEmpty()) null else "角色卡已保存，较新草稿已保留"
             true
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -927,22 +937,27 @@ class CharacterEditViewModel(
         draft: EditorDraft?,
         requireFileDeletion: Boolean = false,
         afterDeletingDraft: suspend () -> Unit,
-    ) {
-        draft?.let { deleteDraftIfUnchanged(it) }
+    ): Set<String> {
+        val removal = representationDrafts.removeCharacterRecords(draftRepository, draft)
         afterDeletingDraft()
         draftRepository.withDraftsForAssetCleanup { remaining ->
             draftAssetService.deleteUnreferencedDraftAssets(
                 remaining,
-                sessions = listOfNotNull(draft?.draftSessionId, draftSessionId),
-                files = (draft?.draftAssetPaths.orEmpty() +
-                    draft?.characterPayload?.let(draftAssetService::ownedAssetPaths).orEmpty()).toSet(),
+                sessions = (removal.snapshots.map { it.draftSessionId } + draftSessionId).distinct(),
+                files = removal.snapshots.flatMap { selected -> selected.draftAssetPaths +
+                    selected.characterPayload?.let(draftAssetService::ownedAssetPaths).orEmpty() }.toSet(),
                 requireFileDeletion = requireFileDeletion,
             )
         }
+        representationDrafts.finishCharacterRemoval(removal)
+        return removal.retainedNewerIds
     }
 
     private fun isRedundantDraft(card: CharacterCard, draft: EditorDraft): Boolean {
         val payload = draft.characterPayload ?: return false
+        val witness = representationDrafts.payloadWitnessOf(draft, "characterPayload") ?: return false
+        if (baseUnownedHash == null || witness.unownedFingerprint != baseUnownedHash ||
+            witness.wrapperUnownedFingerprint != EMPTY_EDITOR_UNOWNED) return false
         if (draft.openModalState != null || draftAssetService.ownedAssetPaths(card).any(draftAssetService::isDraftAsset)) {
             return false
         }
@@ -955,7 +970,9 @@ class CharacterEditViewModel(
     private suspend fun cleanupRedundantDraft(draft: EditorDraft) {
         try {
             if (!deleteDraftIfUnchanged(draft)) {
-                restoreDraft = draftRepository.getById(draft.id)
+                val newer = draftRepository.getForEdit(draft.id)
+                newer?.let(representationDrafts::rememberSource)
+                restoreDraft = newer?.value
                 restoreConflict = restoreDraft?.let { draftRepository.isChanged(baseCard, it) } == true
                 return
             }
@@ -1114,19 +1131,55 @@ class CharacterEditViewModel(
         if (!draftReady || restoreDraft != null || formalSaveInProgress || isDraftCleanupPending) return
         refreshChangeState()
         if (!hasLocalChanges) {
-            loadedDraft?.let { previous ->
-                loadedDraft = null
+            val fresh = activeCharacterId?.let { characterRepository.getForEdit(it, retainedSources) }
+            refreshChangeState() // Inputs remain live during the source read.
+            if (hasLocalChanges) fresh?.source?.retained?.release()
+            else if (activeCharacterId != null && fresh == null && editSource != null) {
+                sourceDeleted = true
+                refreshChangeState() // Keep recovery in a draft, not the deleted formal ID.
+            } else {
+                if (fresh != null && baseCard != null &&
+                    (!characterRepository.sameEditorUserContent(checkNotNull(baseCard), fresh.value) ||
+                        (currentPayloadUnownedHash != null && currentPayloadUnownedHash != fresh.unownedFingerprint))) {
+                    fresh.source.retained?.release()
+                    throw java.io.IOException("原角色卡已变化，草稿已保留，请重新打开")
+                }
+                val captured = captureOrigins()
+                if (fresh != null) {
+                    val flags = unownedPeople(fresh.itemWitnesses["characters"].orEmpty())
+                    val positions = fresh.value.characters.indices.filter {
+                        !CharacterPlaceholderPolicy.isEmpty(fresh.value.characters[it]) || flags[it]
+                    }
+                    check(captured.characters.tokens.size == positions.size &&
+                        captured.documents.tokens.size == fresh.value.customDocuments.size)
+                    check(characterRows.adoptPublished(captured.characters, positions) &&
+                        documentRows.adoptPublished(captured.documents, fresh.value.customDocuments.indices.toList()))
+                }
+                // Rebase origins/header only. Do not reset newer live row/scalar input after IO.
+                editSource = fresh?.source
+                baseCard = fresh?.value
+                _characterCard.value = fresh?.value
+                activeCharacterId = fresh?.value?.id
+                baseUnownedHash = fresh?.unownedFingerprint
+                currentPayloadUnownedHash = baseUnownedHash
+                basePersonWitnesses = fresh?.itemWitnesses?.get("characters").orEmpty()
+                retainedSources.keepOnly(fresh?.source?.retained)
+                val previous = loadedDraft
+                loadedDraft = null // Own deletion must not look like external management discard.
                 try {
-                    deleteDraftIfUnchanged(previous)
+                    val removal = representationDrafts.removeCharacterRecords(draftRepository, previous)
+                    reclaimRemovedDraftDocuments()
+                    representationDrafts.finishCharacterRemoval(removal)
                     draftSavedAt = null
                 } catch (error: Exception) {
                     loadedDraft = previous
                     throw error
                 }
+                refreshChangeState()
+                hasUnsavedDraftChanges = hasLocalChanges
+                if (!hasLocalChanges) return
+                // A newer edit arrived during cleanup; publish it using the rebased source below.
             }
-            reclaimRemovedDraftDocuments()
-            hasUnsavedDraftChanges = false
-            return
         }
         val capturedOrigins = captureOrigins()
         val payload = buildCurrentCard(markDirty = false)
@@ -1156,6 +1209,7 @@ class CharacterEditViewModel(
             "草稿已更新或清除，请重新打开角色卡"
         }
         loadedDraft = saved.value
+        currentPayloadUnownedHash = saved.payloadWitnesses["characterPayload"]?.unownedFingerprint
         adoptOrigins(saved.source.copy(payloadField = "characterPayload"), capturedOrigins)
         ignoredDraft = null
         draftSavedAt = loadedDraft?.updatedAt
@@ -2962,8 +3016,14 @@ class CharacterEditViewModel(
 
     private fun refreshChangeState() {
         val base = baseCard
-        hasLocalChanges = hasUnconfirmedModalChanges() || if (base == null) {
-            sourceDeleted || hasNewCharacterInput()
+        val wrapperChanged = loadedDraft?.let {
+            representationDrafts.payloadWitnessOf(it, "characterPayload")?.wrapperUnownedFingerprint
+        }?.let { it != EMPTY_EDITOR_UNOWNED } == true
+        val rawChanged = currentPayloadUnownedHash?.let { it != (baseUnownedHash ?: EMPTY_EDITOR_UNOWNED) } == true
+        hasLocalChanges = sourceDeleted || wrapperChanged || rawChanged ||
+            characterRows.hasStructureChanges() || documentRows.hasStructureChanges() ||
+            hasUnconfirmedModalChanges() || if (base == null) {
+            hasNewCharacterInput()
         } else {
             base.copy(
                 name = name,
@@ -2992,9 +3052,12 @@ class CharacterEditViewModel(
                 defaultImageGenerationSettings = defaultImageGenerationSettings,
                 worldBookIds = selectedWorldBookIds.distinct(),
                 defaultFormatCardId = selectedDefaultFormatCardId,
-                characters = charactersList.map { it.copy(name = NamePolicy.normalize(it.name)) },
+                characters = persistedPersonPositions().map { charactersList[it].let { person -> person.copy(name = NamePolicy.normalize(person.name)) } },
                 customDocuments = documentsList.map { it.withoutIndexState() }
             ) != base.copy(
+                characters = base.characters.filterIndexed { index, person ->
+                    !CharacterPlaceholderPolicy.isEmpty(person) || basePersonWitnesses.getOrNull(index)?.let { it != EMPTY_EDITOR_UNOWNED } == true
+                },
                 defaultImageNegativePrompt = PromptTemplates.effectiveCharacterNaiNegativePrompt(base.defaultImageNegativePrompt),
                 customDocuments = base.customDocuments.map { it.withoutIndexState() }
             )
@@ -3005,8 +3068,10 @@ class CharacterEditViewModel(
         val modal = openModalState ?: return false
         return when (modal.kind) {
             CharacterOpenModalKind.CHARACTER -> modal.character?.let { edited ->
-                val confirmed = charactersList.firstOrNull { it.id == edited.id }
-                if (confirmed != null) confirmed != edited else edited.hasEditorContent()
+                val index = editingPersonToken?.let(characterRows::indexOfToken) ?: -1
+                val confirmed = charactersList.getOrNull(index)
+                if (editingPersonIsNew) edited.hasEditorContent()
+                else if (confirmed != null) confirmed != edited else true
             } ?: false
             CharacterOpenModalKind.NEW_DOCUMENT -> modal.documentName.isNotBlank() || modal.documentContent.isNotBlank()
             CharacterOpenModalKind.EDIT_DOCUMENT -> modal != originalDocumentModal
