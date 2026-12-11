@@ -23,7 +23,9 @@ data class EditorDraft(
     val updatedAt: Long = createdAt,
     /** Original unowned payload, independent of formatting and owned ID remaps. */
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
-    val worldBookBaseUnownedHash: String? = null
+    val worldBookBaseUnownedHash: String? = null,
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val characterBaseUnownedHash: String? = null
 ) {
     val title: String
         get() = when (entityType) {

@@ -19,6 +19,11 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.chatbar.ChatBarApp
+import com.example.chatbar.data.local.EntityEditSource
+import com.example.chatbar.data.local.EntityEditRecord
+import com.example.chatbar.data.local.EntityItemOrigins
+import com.example.chatbar.domain.draft.EditorRowOrigins
+import com.example.chatbar.domain.draft.EditorDraftSnapshots
 import com.example.chatbar.data.local.entity.CharacterCard
 import com.example.chatbar.data.local.entity.CharacterEditMode
 import com.example.chatbar.data.local.entity.CharacterInfo
@@ -82,6 +87,7 @@ import com.example.chatbar.domain.voice.FishAudioPreviewSessionCache
 import com.example.chatbar.domain.voice.VoiceGenerationPolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -436,9 +442,33 @@ class CharacterEditViewModel(
     var momentsEnabled by mutableStateOf(true)
     var defaultNovelAiImageModel by mutableStateOf<NovelAiImageModel?>(null)
     var defaultImageGenerationSettings by mutableStateOf<com.example.chatbar.domain.image.NovelAiCharacterImageSettings?>(null)
-    val charactersList = mutableStateListOf<CharacterInfo>()
+    private val characterRows = EditorRowOrigins<CharacterInfo>()
+    val charactersList: MutableList<CharacterInfo> = characterRows
     private val freeformAvatarPromptDrafts = mutableStateMapOf<String, String>()
-    val documentsList = mutableStateListOf<DocumentInfo>()
+    private val documentRows = EditorRowOrigins<DocumentInfo>()
+    val documentsList: MutableList<DocumentInfo> = documentRows
+    private val retainedSources = characterRepository.createEditSourceOwner()
+    private val representationDrafts = EditorDraftSnapshots()
+    private var editSource: EntityEditSource? = null
+    private var baseUnownedHash: String? = null
+    private var activeCharacterId: String? = characterId
+    private data class CapturedOrigins(
+        val source: EntityEditSource?, val characters: EditorRowOrigins.Snapshot,
+        val documents: EditorRowOrigins.Snapshot
+    ) {
+        fun origins() = source?.let { EntityItemOrigins(it, mapOf(
+            "/characters" to characters.origins, "/customDocuments" to documents.origins)) }
+    }
+    private fun captureOrigins() = CapturedOrigins(editSource,
+        characterRows.snapshot(charactersList.indices.filter { !CharacterPlaceholderPolicy.isEmpty(charactersList[it]) }),
+        documentRows.snapshot())
+    private fun adoptOrigins(source: EntityEditSource, captured: CapturedOrigins) {
+        check(characterRows.adoptPublished(captured.characters) && documentRows.adoptPublished(captured.documents)) {
+            "原文已保存，但编辑来源已重置，请重新打开"
+        }
+        editSource = source
+        retainedSources.keepOnly(source.retained)
+    }
     val selectedWorldBookIds = mutableStateListOf<String>()
     var selectedDefaultFormatCardId by mutableStateOf<String?>(null)
     val worldBookEntries = mutableStateListOf<com.example.chatbar.data.local.entity.WorldBookEntry>()
@@ -463,6 +493,7 @@ class CharacterEditViewModel(
         private set
 
     init {
+        checkNotNull(viewModelScope.coroutineContext[kotlinx.coroutines.Job]).invokeOnCompletion { retainedSources.close() }
         viewModelScope.launch {
             worldBookRepository.initialize()
             worldBookRepository.worldBooks.collect { _availableWorldBooks.value = it }
@@ -555,19 +586,24 @@ class CharacterEditViewModel(
                     card.editMode == CharacterEditMode.STRUCTURED &&
                     card.characters.any { it.name.isNotBlank() }
             }
-            val draft = draftRepository.getForTarget(EditorDraftType.CHARACTER_CARD, characterId)
+            val draftRecord = draftRepository.getForTargetForEdit(EditorDraftType.CHARACTER_CARD, characterId)
+            draftRecord?.let(representationDrafts::rememberSource)
+            val draft = draftRecord?.value
             if (characterId != null) {
-                val card = characterRepository.getById(characterId)
+                val cardRecord = characterRepository.getForEdit(characterId, retainedSources)
+                val card = cardRecord?.value
+                baseUnownedHash = cardRecord?.unownedFingerprint
                 baseCard = card
                 if (card != null) {
-                    applyCard(card)
+                    applyCard(card, cardRecord?.source)
                 } else {
                     sourceDeleted = draft != null
                 }
                 if (draft != null) {
                     if (card == null) {
                         loadedDraft = draft
-                        draft.characterPayload?.let(::applyCard)
+                        draft.characterPayload?.let { applyCard(it, checkNotNull(draftRecord).source.copy(payloadField = "characterPayload")) }
+                        baseUnownedHash = draft.characterBaseUnownedHash
                         restoreOpenModal(draft.openModalState)
                         pendingDeletedAssets.addAll(draft.pendingDeletedAssets)
                         pendingDeletedDocumentIds.addAll(draft.pendingDeletedDocumentIds)
@@ -581,10 +617,13 @@ class CharacterEditViewModel(
                     }
                 }
             } else {
-                val newDraft = draft ?: draftRepository.getLatestNew(EditorDraftType.CHARACTER_CARD)
+                val newRecord = draftRecord ?: draftRepository.getLatestNewForEdit(EditorDraftType.CHARACTER_CARD)
+                newRecord?.let(representationDrafts::rememberSource)
+                val newDraft = newRecord?.value
                 if (newDraft?.characterPayload != null) {
                     loadedDraft = newDraft
-                    applyCard(newDraft.characterPayload)
+                    applyCard(newDraft.characterPayload, checkNotNull(newRecord).source.copy(payloadField = "characterPayload"))
+                    baseUnownedHash = newDraft.characterBaseUnownedHash
                     restoreOpenModal(newDraft.openModalState)
                     pendingDeletedAssets.addAll(newDraft.pendingDeletedAssets)
                     pendingDeletedDocumentIds.addAll(newDraft.pendingDeletedDocumentIds)
@@ -599,7 +638,9 @@ class CharacterEditViewModel(
         restoreDraft?.let { draft ->
             loadedDraft = draft
             ignoredDraft = null
-            draft.characterPayload?.let(::applyCard)
+            draft.characterPayload?.let { applyCard(it,
+                checkNotNull(representationDrafts.sourceOf(draft)).copy(payloadField = "characterPayload")) }
+            baseUnownedHash = draft.characterBaseUnownedHash
             restoreOpenModal(draft.openModalState)
             pendingDeletedAssets.clear()
             pendingDeletedAssets.addAll(draft.pendingDeletedAssets)
@@ -646,7 +687,8 @@ class CharacterEditViewModel(
             var discarded = false
             try {
                 finishDraftAutosave()
-                val savedCard = characterId?.let { characterRepository.getById(it) }
+                val savedRecord = activeCharacterId?.let { characterRepository.getForEdit(it, retainedSources) }
+                val savedCard = savedRecord?.value
                 val reset = {
                     // Reset once the selected record is gone, even if its resource cleanup fails.
                     discarded = true
@@ -654,7 +696,8 @@ class CharacterEditViewModel(
                     ignoredDraft = null
                     baseCard = savedCard
                     _indexingStatus.value = null
-                    applyCard(savedCard)
+                    applyCard(savedCard, savedRecord?.source)
+                    baseUnownedHash = savedRecord?.unownedFingerprint
                     draftSavedAt = null
                     sourceDeleted = false
                     saveConflict = false
@@ -716,7 +759,7 @@ class CharacterEditViewModel(
             // overwrite newly materialized image paths on the next save.
             finishDraftAutosave()
             name = NamePolicy.normalize(name)
-            val targetId = if (saveAsNew || sourceDeleted) null else characterId
+            val targetId = if (saveAsNew || sourceDeleted) null else activeCharacterId
             if (!forceOverwrite && targetId != null && loadedDraft != null && draftRepository.isChanged(characterRepository.getById(targetId), loadedDraft!!)) {
                 saveConflict = true
                 finishCharacterSave()
@@ -733,7 +776,10 @@ class CharacterEditViewModel(
             if (targetId == null && conflict != null) {
                 name = NamePolicy.nextCopyName(name, characterRepository.getAll().map { it.name })
             }
-            val oldCard = targetId?.let { characterRepository.getById(it) }
+            val targetRecord = targetId?.let { characterRepository.getForEdit(it) }
+            val oldCard = targetRecord?.value
+            val capturedOrigins = captureOrigins()
+            val savingContext = kotlinx.coroutines.currentCoroutineContext()
             val rawCard = buildCurrentCard(markDirty = true).let { card ->
                 if (targetId == null) {
                     val now = System.currentTimeMillis()
@@ -759,8 +805,9 @@ class CharacterEditViewModel(
                 pendingSpeakerRenameTasks = materializedCard.pendingSpeakerRenameTasks +
                     listOfNotNull(speakerRenameTask)
             )
-            try {
-                characterRepository.save(card)
+            val savedRecord = try {
+                characterRepository.saveFromEditorRepresentation(card, capturedOrigins.origins(), targetRecord?.source,
+                    baseUnownedHash, retainedSources, allowOwnedOverwrite = forceOverwrite) { savingContext.ensureActive() }
             } catch (error: Throwable) {
                 _indexingStatus.value = "角色卡保存失败：${error.message}"
                 finishCharacterSave()
@@ -789,7 +836,12 @@ class CharacterEditViewModel(
                     }
                 }
             }
-            val effectiveCard = characterRepository.getById(card.id) ?: card
+            // The original write receipt, not an arbitrary later read, supplies raw provenance.
+            val effectiveCard = savedRecord.value
+            activeCharacterId = effectiveCard.id
+            baseUnownedHash = savedRecord.unownedFingerprint
+            editSource = savedRecord.source
+            retainedSources.keepOnly(savedRecord.source.retained)
             _characterCard.value = effectiveCard
             // Keep editable state in sync with the persisted card: state vars still
             // reference draft-asset paths, but the draft session dir is deleted below,
@@ -797,10 +849,8 @@ class CharacterEditViewModel(
             avatar = effectiveCard.avatar
             chatBackground = effectiveCard.chatBackground
             chatBackgroundImages = effectiveCard.chatBackgroundImages
-            charactersList.clear()
-            charactersList.addAll(effectiveCard.characters)
-            documentsList.clear()
-            documentsList.addAll(effectiveCard.customDocuments)
+            characterRows.reset(effectiveCard.characters, effectiveCard.characters.indices.toList())
+            documentRows.reset(effectiveCard.customDocuments, effectiveCard.customDocuments.indices.toList())
             openModalState = null
             restoredOpenModalState = null
             baseCard = effectiveCard
@@ -852,7 +902,7 @@ class CharacterEditViewModel(
         requireFileDeletion: Boolean = false,
         afterDeletingDraft: suspend () -> Unit,
     ) {
-        draft?.let { draftRepository.deleteIfUnchanged(it) }
+        draft?.let { deleteDraftIfUnchanged(it) }
         afterDeletingDraft()
         draftRepository.withDraftsForAssetCleanup { remaining ->
             draftAssetService.deleteUnreferencedDraftAssets(
@@ -878,7 +928,7 @@ class CharacterEditViewModel(
 
     private suspend fun cleanupRedundantDraft(draft: EditorDraft) {
         try {
-            if (!draftRepository.deleteIfUnchanged(draft)) {
+            if (!deleteDraftIfUnchanged(draft)) {
                 restoreDraft = draftRepository.getById(draft.id)
                 restoreConflict = restoreDraft?.let { draftRepository.isChanged(baseCard, it) } == true
                 return
@@ -987,6 +1037,12 @@ class CharacterEditViewModel(
         restoredOpenModalState = null
     }
 
+    private suspend fun deleteDraftIfUnchanged(draft: EditorDraft): Boolean {
+        val source = representationDrafts.sourceOf(draft)
+        return if (source == null) draftRepository.deleteIfUnchanged(draft)
+        else draftRepository.deleteRepresentationIfUnchanged(draft, source)
+    }
+
     private suspend fun saveDraftNow() {
         if (!draftReady || restoreDraft != null || formalSaveInProgress || isDraftCleanupPending) return
         refreshChangeState()
@@ -994,7 +1050,7 @@ class CharacterEditViewModel(
             loadedDraft?.let { previous ->
                 loadedDraft = null
                 try {
-                    draftRepository.deleteIfUnchanged(previous)
+                    deleteDraftIfUnchanged(previous)
                     draftSavedAt = null
                 } catch (error: Exception) {
                     loadedDraft = previous
@@ -1005,11 +1061,12 @@ class CharacterEditViewModel(
             hasUnsavedDraftChanges = false
             return
         }
+        val capturedOrigins = captureOrigins()
         val payload = buildCurrentCard(markDirty = false)
         val draftAssetPaths = (draftAssetService.ownedAssetPaths(payload) +
             listOfNotNull(openModalState?.character?.appearanceImage)).distinct()
             .filter { draftAssetService.isDraftAsset(it) }
-        val targetId = if (sourceDeleted) null else characterId
+        val targetId = if (sourceDeleted) null else activeCharacterId
         val owner = loadedDraft ?: ignoredDraft
         val previous = loadedDraft?.takeIf { it.targetId == targetId }
         val draft = draftRepository.characterDraft(
@@ -1025,10 +1082,14 @@ class CharacterEditViewModel(
             }
         )
         // Loading a draft does not acknowledge changes made to its source card.
-        val update = previous?.let { draft.copy(baseHash = it.baseHash, baseUpdatedAt = it.baseUpdatedAt) } ?: draft
-        loadedDraft = checkNotNull(draftRepository.saveIfUnchanged(update, owner)) {
+        val rawDraft = draft.copy(characterBaseUnownedHash = baseUnownedHash)
+        val update = previous?.let { rawDraft.copy(baseHash = it.baseHash, baseUpdatedAt = it.baseUpdatedAt,
+            characterBaseUnownedHash = it.characterBaseUnownedHash) } ?: rawDraft
+        val saved = checkNotNull(representationDrafts.saveCharacter(draftRepository, update, owner, capturedOrigins.origins()) {}) {
             "草稿已更新或清除，请重新打开角色卡"
         }
+        loadedDraft = saved.value
+        adoptOrigins(saved.source.copy(payloadField = "characterPayload"), capturedOrigins)
         ignoredDraft = null
         draftSavedAt = loadedDraft?.updatedAt
         reclaimRemovedDraftDocuments()
@@ -1377,6 +1438,7 @@ class CharacterEditViewModel(
             _autoFillState.value = CharacterAutoFillUiState(error = "AI 自动填充仅支持分段模式")
             return
         }
+        val inputPositions = charactersList.indices.filter { !CharacterPlaceholderPolicy.isEmpty(charactersList[it]) }
         val merged = characterAutoFillService.mergeInto(buildCurrentCard(markDirty = false), draft)
         name = merged.name
         greeting = merged.greeting
@@ -1385,8 +1447,8 @@ class CharacterEditViewModel(
         defaultImageNegativePrompt = PromptTemplates.effectiveCharacterNaiNegativePrompt(
             merged.defaultImageNegativePrompt
         )
-        charactersList.clear()
-        charactersList.addAll(merged.characters)
+        characterRows.replaceFromOperation(merged.characters,
+            inputPositions + List(merged.characters.size - inputPositions.size) { null })
         state.coverImage.path?.takeIf(String::isNotBlank)?.let { path ->
             avatar = state.coverImage.avatarPath ?: path
             setDefaultChatBackground(path)
@@ -2287,6 +2349,10 @@ class CharacterEditViewModel(
     fun applyRewriteDraft() {
         val state = _rewriteState.value
         val draft = state.draft ?: return
+        val deletedIds = draft.deleteCharacterIds.map(String::trim).filter(String::isNotBlank).toSet()
+        val keptPositions = charactersList.indices.filter {
+            !CharacterPlaceholderPolicy.isEmpty(charactersList[it]) && charactersList[it].id !in deletedIds
+        }
         val merged = characterRewriteService.mergeInto(buildCurrentCard(markDirty = false), draft)
         name = merged.name
         greeting = merged.greeting
@@ -2297,8 +2363,8 @@ class CharacterEditViewModel(
         )
         freeformCharacterText = merged.freeformCharacterText
         if (editMode == CharacterEditMode.STRUCTURED) {
-            charactersList.clear()
-            charactersList.addAll(merged.characters)
+            characterRows.replaceFromOperation(merged.characters,
+                keptPositions + List(merged.characters.size - keptPositions.size) { null })
         }
         state.coverImage.path?.takeIf(String::isNotBlank)?.let { path ->
             avatar = state.coverImage.avatarPath ?: path
@@ -2607,8 +2673,16 @@ class CharacterEditViewModel(
         _indexingStatus.value = message
         withContext(Dispatchers.Main) {
             if (_characterCard.value?.id == cardId) {
-                documentsList.clear()
-                documentsList.addAll(orderedDocs)
+                if (documentsList.map { it.id to it.filePath } == orderedDocs.map { it.id to it.filePath }) {
+                    for (index in documentsList.indices) {
+                        val derived = orderedDocs[index]
+                        documentsList[index] = documentsList[index].copy(
+                            contentHash = derived.contentHash, indexedHash = derived.indexedHash,
+                            ragStatus = derived.ragStatus, ragChunkCount = derived.ragChunkCount,
+                            ragIndexedAt = derived.ragIndexedAt, ragError = derived.ragError
+                        )
+                    }
+                }
             }
         }
     }
@@ -2658,8 +2732,9 @@ class CharacterEditViewModel(
             mergeCharacterInfo = mergeCharacterInfo
         )
         if (result.createdCount + result.updatedCount == 0) return null
-        charactersList.clear()
-        charactersList.addAll(result.characters)
+        val inputPositions = charactersList.indices.toList()
+        characterRows.replaceFromOperation(result.characters,
+            inputPositions + List(result.characters.size - inputPositions.size) { null })
         scheduleDraftSave()
         return result
     }
@@ -2716,7 +2791,7 @@ class CharacterEditViewModel(
         }
     }
 
-    private fun applyCard(savedCard: CharacterCard?) {
+    private fun applyCard(savedCard: CharacterCard?, source: EntityEditSource? = null) {
         val card = savedCard ?: CharacterCard.create(name = "")
         _characterCard.value = savedCard
         name = card.name
@@ -2745,10 +2820,11 @@ class CharacterEditViewModel(
         momentsEnabled = card.momentsEnabled
         defaultNovelAiImageModel = card.defaultNovelAiImageModel
         defaultImageGenerationSettings = card.defaultImageGenerationSettings
-        charactersList.clear()
-        charactersList.addAll(card.characters.filterNot(CharacterPlaceholderPolicy::isEmpty))
-        documentsList.clear()
-        documentsList.addAll(card.customDocuments)
+        val visiblePositions = card.characters.indices.filter { !CharacterPlaceholderPolicy.isEmpty(card.characters[it]) }
+        characterRows.reset(visiblePositions.map(card.characters::get), visiblePositions.map { it.takeIf { source != null } })
+        documentRows.reset(card.customDocuments, card.customDocuments.indices.map { it.takeIf { source != null } })
+        editSource = source
+        retainedSources.keepOnly(source?.retained)
         selectedWorldBookIds.clear()
         selectedDefaultFormatCardId = card.defaultFormatCardId
         selectedWorldBookIds.addAll(

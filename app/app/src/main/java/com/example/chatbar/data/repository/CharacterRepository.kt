@@ -1,6 +1,13 @@
 package com.example.chatbar.data.repository
 
 import com.example.chatbar.data.local.JsonFileStorage
+import com.example.chatbar.data.local.EntityEditRecord
+import com.example.chatbar.data.local.EntityEditSource
+import com.example.chatbar.data.local.EntityItemOrigins
+import com.example.chatbar.data.local.RetainedEntitySource
+import com.example.chatbar.data.local.characterCardEditPayload
+import com.example.chatbar.data.local.entity.DocumentInfo
+import java.io.IOException
 import com.example.chatbar.data.local.entity.CharacterCard
 import kotlinx.coroutines.flow.Flow
 
@@ -60,9 +67,79 @@ class CharacterRepository(private val storage: JsonFileStorage) {
     }
 
     suspend fun save(card: CharacterCard) {
+        storage.saveEntityPreservingRepresentation(ENTITY_TYPE, card.id, card, CharacterCard.serializer(),
+            onPublished = projection::published) { it.id }
+        refreshAfterCommit()
+    }
+
+    /** Transfer overwrite is an explicit replacement, never an ordinary edit. */
+    suspend fun replace(card: CharacterCard) {
         storage.saveEntityWithPublication(ENTITY_TYPE, card.id, card, CharacterCard.serializer(), projection::published)
         refreshAfterCommit()
     }
+
+    internal fun createEditSourceOwner() = storage.createCharacterEditSourceOwner()
+
+    internal suspend fun getForEdit(id: String, owner: RetainedEntitySource.Owner? = null) =
+        storage.loadEntityForEdit(ENTITY_TYPE, id, CharacterCard.serializer(),
+            captureUnownedFingerprint = true, retainedSourceOwner = owner) { it.id }
+
+    /** Carries the exact published representation back to the editor. A later
+     * read of this identity must not be mistaken for this operation's receipt. */
+    internal suspend fun saveFromEditorRepresentation(
+        card: CharacterCard, itemOrigins: EntityItemOrigins?, expectedTarget: EntityEditSource?,
+        baseUnownedHash: String?, owner: RetainedEntitySource.Owner,
+        allowOwnedOverwrite: Boolean = false, checkCommitAllowed: () -> Unit
+    ): EntityEditRecord<CharacterCard> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val planned = storage.json.decodeFromString(CharacterCard.serializer(), storage.json.encodeToString(CharacterCard.serializer(), card))
+        val origins = itemOrigins?.snapshot()
+        initialize()
+        storage.withEntityRepresentations(setOfNotNull(ENTITY_TYPE, origins?.source?.entityType)) {
+            checkCommitAllowed()
+            val current = read(ENTITY_TYPE, planned.id, CharacterCard.serializer())
+            if (expectedTarget == null) {
+                if (current != null) throw IOException("新副本目标已存在，未覆盖")
+            } else {
+                require(expectedTarget.entityType == ENTITY_TYPE && expectedTarget.id == planned.id && expectedTarget.payloadField == null)
+                sourceFile(expectedTarget.copy(retained = null))
+                if (current == null) throw IOException("原角色卡已删除，请另存新副本")
+            }
+            if (origins == null) {
+                require(current == null) { "已有角色卡缺少原文来源，未覆盖" }
+                return@withEntityRepresentations publishNew(ENTITY_TYPE, planned.id, planned, CharacterCard.serializer(),
+                    projection::published, checkCommitAllowed, retainedSourceOwner = owner)
+            }
+            val (raw, before) = characterCardEditPayload(origins.source, storage.json,
+                boundTargetId = planned.id.takeIf { current != null })
+            if (current != null) {
+                val baseline = if (origins.source.entityType == "edit_drafts")
+                    baseUnownedHash ?: fingerprint(raw, CharacterCard.serializer())
+                else fingerprint(raw, CharacterCard.serializer())
+                if (fingerprint(file(ENTITY_TYPE, planned.id), CharacterCard.serializer()) != baseline)
+                    throw IOException("原角色卡扩展数据已变化，未覆盖；请保留新副本")
+                if (origins.source.entityType == ENTITY_TYPE && !allowOwnedOverwrite &&
+                    withoutDerivedState(current) != withoutDerivedState(before))
+                    throw IOException("原角色卡内容已变化，未覆盖；请重新打开或明确覆盖")
+            }
+            val rendered = renderEditedRepresentation(raw, before, planned, CharacterCard.serializer(), origins)
+            var saved: EntityEditRecord<CharacterCard>? = null
+            publish(ENTITY_TYPE, planned.id, planned, CharacterCard.serializer(), rendered, planned,
+                requireMissing = expectedTarget == null, preserveAllUnowned = true,
+                onPublished = projection::published, onPublishedEdit = { saved = it },
+                retainedSourceOwner = owner, checkCommitAllowed = checkCommitAllowed)
+            checkNotNull(saved)
+        }
+    }
+
+    /** These fields are outputs of indexing, not a concurrent user edit. */
+    private fun withoutDerivedState(card: CharacterCard) = card.copy(
+        updatedAt = 0, ragIndexStatus = "", ragIndexDone = 0, ragIndexTotal = 0,
+        ragIndexMessage = null, ragIndexedAt = null,
+        customDocuments = card.customDocuments.map { document -> document.copy(
+            contentHash = null, indexedHash = null, ragStatus = "", ragChunkCount = 0,
+            ragIndexedAt = null, ragError = null
+        ) }
+    )
 
     suspend fun update(card: CharacterCard) {
         val updated = card.copy(updatedAt = System.currentTimeMillis())

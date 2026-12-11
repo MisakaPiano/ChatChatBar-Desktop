@@ -4,6 +4,7 @@ import com.example.chatbar.data.local.JsonFileStorage
 import com.example.chatbar.data.local.EntityEditRecord
 import com.example.chatbar.data.local.EntityEditSource
 import com.example.chatbar.data.local.EntityItemOrigins
+import com.example.chatbar.data.local.characterCardEditPayload
 import com.example.chatbar.data.local.worldBookEditPayload
 import java.io.IOException
 import com.example.chatbar.data.local.entity.CharacterCard
@@ -123,6 +124,49 @@ class EditorDraftRepository(
                         normalized.copy(worldBookPayload = prior?.worldBookPayload ?: normalized.worldBookPayload),
                         mapOf("worldBookPayload" to rendered), projection::published,
                         fieldSources = mapOf("worldBookPayload" to origins.source), containerSource = expectedSource,
+                        checkCommitAllowed = checkCommitAllowed, requireMissing = destination != expectedId)
+                }
+            }
+        }
+    }
+
+    /** Freeze before any lock wait; compare both the DTO and actual raw version. */
+    internal suspend fun saveCharacterRepresentation(
+        draft: EditorDraft, expected: EditorDraft?, expectedSource: EntityEditSource?,
+        itemOrigins: EntityItemOrigins?, checkCommitAllowed: () -> Unit = {}
+    ): EntityEditRecord<EditorDraft>? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val captured = json.decodeFromString(EditorDraft.serializer(), json.encodeToString(EditorDraft.serializer(), draft))
+        val prior = expected?.let { json.decodeFromString(EditorDraft.serializer(), json.encodeToString(EditorDraft.serializer(), it)) }
+        val origins = itemOrigins?.snapshot()
+        require(captured.entityType == EditorDraftType.CHARACTER_CARD && captured.characterPayload != null)
+        mutationMutex.withLock {
+            val types = setOfNotNull(ENTITY_TYPE, origins?.source?.entityType)
+            storage.withEntityRepresentations(types) {
+                checkCommitAllowed()
+                val destination = draftId(captured.entityType, captured.targetId)
+                val expectedId = prior?.id ?: destination
+                val existing = read(ENTITY_TYPE, expectedId, EditorDraft.serializer())
+                if (existing != prior) return@withEntityRepresentations null
+                if (prior != null) {
+                    val proof = requireNotNull(expectedSource) { "原草稿缺少精确版本，未覆盖" }
+                    require(proof.entityType == ENTITY_TYPE && proof.id == expectedId && proof.payloadField == null)
+                    sourceFile(proof)
+                }
+                if (destination != expectedId && read(ENTITY_TYPE, destination, EditorDraft.serializer()) != null)
+                    return@withEntityRepresentations null
+                val normalized = captured.copy(id = destination, updatedAt = System.currentTimeMillis())
+                if (origins == null) {
+                    require(prior == null) { "已有草稿没有原文来源，未覆盖" }
+                    publishNew(ENTITY_TYPE, destination, normalized, EditorDraft.serializer(), projection::published, checkCommitAllowed)
+                } else {
+                    val (sourceRaw, beforePayload) = characterCardEditPayload(origins.source, json, boundTargetId = normalized.targetId)
+                    val rendered = renderEditedRepresentation(sourceRaw, beforePayload,
+                        checkNotNull(normalized.characterPayload), CharacterCard.serializer(), origins)
+                    publishWithRawFields(ENTITY_TYPE, destination, normalized, EditorDraft.serializer(),
+                        prior?.let { file(ENTITY_TYPE, it.id) }, prior,
+                        normalized.copy(characterPayload = prior?.characterPayload ?: normalized.characterPayload),
+                        mapOf("characterPayload" to rendered), projection::published,
+                        fieldSources = mapOf("characterPayload" to origins.source), containerSource = expectedSource,
                         checkCommitAllowed = checkCommitAllowed, requireMissing = destination != expectedId)
                 }
             }

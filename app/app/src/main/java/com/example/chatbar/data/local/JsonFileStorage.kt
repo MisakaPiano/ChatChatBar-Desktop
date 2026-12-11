@@ -287,6 +287,9 @@ class JsonFileStorage(private val context: Context) {
         null
     }
 
+    internal fun createCharacterEditSourceOwner() =
+        RetainedEntitySource.Owner(context.filesDir, context.noBackupFilesDir, "character_cards")
+
     internal fun createWorldBookEditSourceOwner() =
         RetainedEntitySource.Owner(context.filesDir, context.noBackupFilesDir, "world_books")
 
@@ -755,8 +758,10 @@ class JsonFileStorage(private val context: Context) {
         /** A first draft has no prior representation to inherit. Never overwrite. */
         fun <T : Any> publishNew(
             type: String, id: String, planned: T, serializer: KSerializer<T>,
-            onPublished: ((T) -> Unit)? = null, checkCommitAllowed: () -> Unit = {}
+            onPublished: ((T) -> Unit)? = null, checkCommitAllowed: () -> Unit = {},
+            retainedSourceOwner: RetainedEntitySource.Owner? = null
         ): EntityEditRecord<T> {
+            retainedSourceOwner?.requireStorage(context.filesDir, type)
             val captured = freezeForPublication(planned, serializer)
             val destination = file(type, id)
             try {
@@ -768,7 +773,13 @@ class JsonFileStorage(private val context: Context) {
             var receipt: EntityEditRecord<T>? = null
             writeJsonFile(destination, captured, serializer, checkActive = { checkActive(); checkCommitAllowed() },
                 onPublished = onPublished,
-                onPublishedRaw = { value, raw, _, _ -> receipt = EntityEditRecord(value, EntityEditSource(type, id, raw)) })
+                captureUnownedFingerprint = retainedSourceOwner != null,
+                capturePreparedSource = retainedSourceOwner?.let { owner -> { staged, hash ->
+                    owner.capture(staged, EntityEditSource(type, id, hash)) { checkActive(); checkCommitAllowed() }
+                } },
+                onPublishedRaw = { value, raw, fingerprint, retained ->
+                    receipt = EntityEditRecord(value, EntityEditSource(type, id, raw, retained = retained), unownedFingerprint = fingerprint)
+                })
             val flow = getCacheFlow<T>(type)
             flow.value = flow.value + (id to captured)
             return checkNotNull(receipt)

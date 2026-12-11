@@ -26,6 +26,17 @@ internal class EditorDraftSnapshots {
         return saved
     }
 
+    suspend fun saveCharacter(repository: EditorDraftRepository, draft: EditorDraft, expected: EditorDraft?,
+        origins: EntityItemOrigins?, checkCommitAllowed: () -> Unit
+    ): EntityEditRecord<EditorDraft>? {
+        val saved = repository.saveCharacterRepresentation(draft, expected, expected?.let(::sourceOf), origins, checkCommitAllowed)
+            ?: return null
+        previous = expected?.takeIf { it.id != saved.value.id } ?: previous
+        current = saved.value
+        rememberSource(saved)
+        return saved
+    }
+
     suspend fun save(repository: EditorDraftRepository, draft: EditorDraft, expected: EditorDraft?): EditorDraft? {
         val saved = repository.saveIfUnchanged(draft, expected) ?: return null
         previous = expected?.takeIf { it.id != saved.id } ?: previous

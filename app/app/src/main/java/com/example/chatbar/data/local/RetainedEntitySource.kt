@@ -80,7 +80,8 @@ internal class RetainedEntitySource private constructor(
         private var closed=false
         private val sources=linkedSetOf<RetainedEntitySource>()
 
-        init { require(entityType=="world_books") }
+        init { require(entityType in setOf("world_books", "character_cards")) }
+        private val prefix get() = if (entityType == "world_books") "worldbook-v1-" else "character-v1-"
 
         fun keepOnly(source:RetainedEntitySource?) {
             val release=synchronized(monitor) {
@@ -126,7 +127,7 @@ internal class RetainedEntitySource private constructor(
             return withRegistry(root) {
                 cleanupOrphans(root)
                 checkActive()
-                val snapshot=File(root,"$PREFIX${UUID.randomUUID()}.raw")
+                val snapshot=File(root,"$prefix${UUID.randomUUID()}.raw")
                 var output:FileChannel?=null;var lock:FileLock?=null;var registered=false
                 try {
                     val destination=FileChannel.open(snapshot.toPath(),StandardOpenOption.CREATE_NEW,
@@ -163,7 +164,7 @@ internal class RetainedEntitySource private constructor(
     companion object {
         private const val DIRECTORY="editor-origins-v1"
         private const val PREFIX="worldbook-v1-"
-        private val ownedName=Regex("worldbook-v1-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.raw")
+        private val ownedName=Regex("(?:worldbook|character)-v1-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.raw")
         private val registryGuards=ConcurrentHashMap<String,Any>()
 
         private fun <T> withRegistry(root:File,action:()->T):T {

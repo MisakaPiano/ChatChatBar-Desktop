@@ -101,7 +101,7 @@ class CharacterCardTransferService(
                 createdAt = existing.createdAt
             )
             try {
-                repository.save(replacement)
+                repository.replace(replacement)
             } catch (error: Throwable) {
                 cleanupFailedSave(replacement, error)
                 throw error
@@ -369,7 +369,7 @@ class CharacterCardTransferService(
 
     private suspend fun saveNew(card: CharacterCard): CharacterCard {
         try {
-            repository.save(card)
+            repository.replace(card)
         } catch (error: Throwable) {
             cleanupFailedSave(card, error)
             throw error
