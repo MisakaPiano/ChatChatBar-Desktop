@@ -72,13 +72,14 @@ class WorldBookMigration(
             if (!preserveSource) { add("/sourcePresetKey"); add("/sourcePresetVersion") }
         }
         val sourceScalars = retainedScalars(raw, WorldBook.serializer(), ownedPaths)
+            ?: throw IOException("内嵌世界书声明字段重复，无法证明迁移表示；原件已保留")
         fun canReuse(id: String, candidate: WorldBook): Boolean? {
             val existing = read(BOOKS, id, WorldBook.serializer()) ?: return null
             if (existing.id != id) throw IOException("独立世界书身份与原文件不符，未修改原件")
             if (!existing.sameLegacyContent(candidate, preserveSource)) return false
             val existingFile = file(BOOKS, id)
             if (fingerprint(existingFile, WorldBook.serializer()) != sourceFingerprint) return false
-            val existingScalars = retainedScalars(existingFile, WorldBook.serializer(), ownedPaths)
+            val existingScalars = retainedScalars(existingFile, WorldBook.serializer(), ownedPaths) ?: return false
             // Extra declared default fields in the target do not consume a
             // source token; every non-owned token actually present in the
             // source must, however, survive at the same declared item path.

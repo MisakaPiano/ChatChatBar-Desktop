@@ -73,8 +73,23 @@ internal object PreservedEntityJson {
      * retain. Field order/formatting is not identity; duplicate occurrences at
      * one declared path remain an ordered list, never last-value-wins. */
     fun retainedScalarFingerprints(source: File, descriptor: SerialDescriptor, json: Json,
-                                   ignoredPaths: Set<String>, checkActive: () -> Unit = {}): Map<String, List<String>> {
+                                   ignoredPaths: Set<String>, checkActive: () -> Unit = {}): Map<String, List<String>>? {
         val root = Parser(source, json, checkActive).use { it.root(descriptor) }
+        // A logical path is proof only when every declared ancestor member is
+        // unique. Unknown members remain opaque spans; repeated item IDs are
+        // values at distinct array indices, not duplicate object members.
+        fun unambiguous(node: Node): Boolean {
+            checkActive()
+            val seen = mutableSetOf<String>()
+            node.members?.forEach { member ->
+                member.logical?.let { key ->
+                    if (!seen.add(key) || !unambiguous(member.value)) return false
+                }
+            }
+            node.items?.forEach { if (!unambiguous(it)) return false }
+            return true
+        }
+        if (!unambiguous(root)) return null
         val values = linkedMapOf<String, MutableList<String>>()
         RandomAccessFile(source, "r").use { file ->
             fun record(node: Node, path: String, emptyContainer: String? = null) {
