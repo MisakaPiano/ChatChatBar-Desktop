@@ -13,14 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: before-r08-poly6
-            source: 1848abb7596cc1cfd31010334b8b274da0859d13
+          - label: after-r08-payload35
+            source: 82a12ab8711e8a3ae639b4aa4f1d9487edc777e0
             prepare: prepare-r08-host.py
-            filters: --tests com.example.chatbar.domain.backup.R08PolymorphicOwnerContextTest
-          - label: countercc-r08-poly6
-            source: cc3d2f98fadb6bacf90a7a2315b703e36fdf8afd
-            prepare: prepare-r08-host.py
-            filters: --tests com.example.chatbar.domain.backup.R08PolymorphicOwnerContextTest
+            filters: --tests com.example.chatbar.domain.backup.R08MediaOwnerShapeTest --tests com.example.chatbar.domain.backup.R08OwnerProjectionCompatibilityTest --tests com.example.chatbar.domain.backup.R08ReservedOwnerKeyTest --tests com.example.chatbar.domain.backup.BackupJsonStreamTest --tests com.example.chatbar.data.repository.VoiceMessageRepositoryTest.*shared*owner* --tests com.example.chatbar.domain.chat.PlayerAvatarCommittedRetentionTest.globalReplacementReclaimsOnlyTheSupersededCommittedImage --tests com.example.chatbar.domain.chat.PlayerAvatarCommittedRetentionTest.sharedGlobalAndSessionReferenceSurvivesUntilLastSessionIsDeleted --tests com.example.chatbar.domain.chat.PlayerAvatarCommittedRetentionTest.unreadableReferenceStoreKeepsTheCandidateInsteadOfGuessingItIsUnused --tests com.example.chatbar.domain.chat.PlayerAvatarCommittedRetentionTest.aUriAliasInAnotherSessionProtectsTheSamePhysicalImage --tests com.example.chatbar.domain.chat.PlayerAvatarCommittedRetentionTest.activeEditorPinIsRespectedByCharacterCleanup --tests com.example.chatbar.domain.chat.PlayerAvatarCommittedRetentionTest.activeEditorPinIsRespectedByReplyCleanup --tests com.example.chatbar.domain.backup.R08PolymorphicOwnerContextTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
