@@ -1,4 +1,4 @@
-name: PR31 shared draft alias namespace protection
+name: R08 registered media owner shape admission
 on:
   push:
     branches: [validation/android-raw-origin-safety-20261210]
@@ -13,10 +13,14 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: after-pr31-shared20
-            source: f9c14807ec1383e8813abbff510c8ec0f407f29b
-            prepare: prepare-pr31-host.py
-            filters: --tests com.example.chatbar.domain.draft.R09SharedDraftRetentionTest --tests com.example.chatbar.domain.draft.R09SharedDraftSaveHostTest --tests com.example.chatbar.domain.draft.R09DraftMaterializationTest --tests com.example.chatbar.domain.draft.R09CharacterAliasSaveHostTest
+          - label: before-r08-poly6
+            source: 1848abb7596cc1cfd31010334b8b274da0859d13
+            prepare: prepare-r08-host.py
+            filters: --tests com.example.chatbar.domain.backup.R08PolymorphicOwnerContextTest
+          - label: countercc-r08-poly6
+            source: cc3d2f98fadb6bacf90a7a2315b703e36fdf8afd
+            prepare: prepare-r08-host.py
+            filters: --tests com.example.chatbar.domain.backup.R08PolymorphicOwnerContextTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -55,7 +59,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pr31-${{ matrix.label }}-original
+          name: r08-${{ matrix.label }}-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/r07-evidence/
