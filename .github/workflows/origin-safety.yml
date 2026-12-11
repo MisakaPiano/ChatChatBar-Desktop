@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: r07-character-v4-draft-authority1
+          - label: r07-character-v4-revert3
             source: 0c517abd46ac00caa4f9bb57babe2d8382b01da6
             prepare: prepare-r01-host.py
-            filters: --tests com.example.chatbar.domain.draft.R07DraftSourceOwnershipTest
+            filters: --tests com.example.chatbar.data.repository.R07CharacterRawLifecycleHostTest.revertedDraftCanBeEditedAndSavedAgain --tests com.example.chatbar.data.repository.R07CharacterRawLifecycleHostTest.sameKnownBodyReplacementKeepsNewRowProvenanceThroughColdDraft --tests com.example.chatbar.data.repository.R07CharacterRawLifecycleHostTest.rawOnlyDraftDifferenceIsNotDiscardedAsRedundant
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key

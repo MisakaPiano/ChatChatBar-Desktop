@@ -138,7 +138,9 @@ class R07CharacterRawLifecycleHostTest {
 
     private fun draft(vm: CharacterEditViewModel): File {
         var done = false
-        vm.saveDraftAndExit { done = true }; drive { done }
+        vm.saveDraftAndExit { done = true }
+        drive { done || (!vm.isSaving.value && vm.indexingStatus.value?.contains("草稿") == true) }
+        assertTrue("Actual valid draft save must succeed; status=${vm.indexingStatus.value}", done)
         return File(app.filesDir, "entities/edit_drafts/character_card_c.json").also {
             assertTrue(it.isFile)
             assertTrue(it.readText().contains("futureRoot"))
@@ -362,5 +364,49 @@ class R07CharacterRawLifecycleHostTest {
         assertEquals(first.id, all.single().id); assertEquals("Saved again on recovered copy", all.single().greeting)
         assertFalse(cardFile.exists())
         assertRawOwners(File(app.filesDir, "entities/character_cards/${first.id}.json"), listOf("left", "right"))
+    }
+
+    @Test fun revertedDraftCanBeEditedAndSavedAgain() {
+        val vm = editor(); val original = vm.charactersList[0]
+        vm.charactersList[0] = original.copy(profile = "Temporary edit")
+        val file = draft(vm)
+        vm.charactersList[0] = original
+        var reverted = false; vm.saveDraftAndExit { reverted = true }; drive { reverted }
+        assertFalse("Returning to formal content should remove the reverted owned draft", file.exists())
+        vm.charactersList[0] = original.copy(profile = "Edit after revert")
+        draft(vm); save(vm); assertRawOwners(cardFile, listOf("left", "right"))
+        assertTrue(cardFile.readText().contains("Edit after revert"))
+    }
+
+    @Test fun sameKnownBodyReplacementKeepsNewRowProvenanceThroughColdDraft() {
+        val vm = editor(); val original = vm.charactersList.removeAt(0)
+        vm.charactersList.add(0, original.copy())
+        val file = draft(vm)
+        val payload = json.parseToJsonElement(file.readText()).jsonObject.getValue("characterPayload").jsonObject
+        assertNull("A genuinely re-added row must not inherit deleted raw fields",
+            payload.getValue("characters").jsonArray.first().jsonObject["futurePerson"])
+        vm.viewModelScope.cancel()
+        val reopened = editor(); assertNotNull("DTO equality does not make an origin-changing draft redundant", reopened.restoreDraft)
+        reopened.restoreDraft(); save(reopened)
+        assertRawOwners(cardFile, listOf(null, "right"))
+    }
+
+    @Test fun rawOnlyDraftDifferenceIsNotDiscardedAsRedundant() {
+        val vm = editor(); vm.charactersList[0] = vm.charactersList[0].copy(profile = "Temporary edit")
+        val file = draft(vm); vm.viewModelScope.cancel()
+        val wrapper = json.parseToJsonElement(file.readText()).jsonObject
+        val payload = wrapper.getValue("characterPayload").jsonObject
+        val people = payload.getValue("characters").jsonArray.toMutableList()
+        val first = people[0].jsonObject.toMutableMap()
+        first["profile"] = JsonPrimitive("First profile"); first.remove("futurePerson")
+        people[0] = JsonObject(first)
+        val changedPayload = JsonObject(payload + ("characters" to JsonArray(people)))
+        val changed = JsonObject(wrapper + ("characterPayload" to changedPayload)).toString()
+        file.writeText(changed)
+        val reopened = editor()
+        assertNotNull("A raw payload difference must not be deleted merely because the DTO matches", reopened.restoreDraft)
+        assertEquals(changed, file.readText())
+        reopened.restoreDraft(); save(reopened)
+        assertRawOwners(cardFile, listOf(null, "right"))
     }
 }
