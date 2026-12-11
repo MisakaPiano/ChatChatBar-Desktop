@@ -19,14 +19,16 @@ class CharacterSpeakerMigration(
         characters.initialize()
         var migratedCards = 0
         var skippedCards = 0
-        characters.getAll().forEach { card ->
-            currentCoroutineContext().ensureActive()
-            try {
-                if (characters.normalizeSpeakerNamesForMigration(card)) migratedCards++
-            } catch (_: SpeakerNameRewriteRefusedException) {
-                // Retain ambiguous legacy bytes and continue; never mask I/O or cancellation.
-                skippedCards++
-                Log.w("CharacterSpeakerMigration", "Skipped unsafe speaker-name rewrite; original card retained")
+        characters.withMigrationPublication {
+            characters.getAll().forEach { card ->
+                currentCoroutineContext().ensureActive()
+                try {
+                    if (characters.normalizeSpeakerNamesForMigration(card)) migratedCards++
+                } catch (_: SpeakerNameRewriteRefusedException) {
+                    // Retain ambiguous legacy bytes and continue; never mask I/O or cancellation.
+                    skippedCards++
+                    Log.w("CharacterSpeakerMigration", "Skipped unsafe speaker-name rewrite; original card retained")
+                }
             }
         }
         currentCoroutineContext().ensureActive()

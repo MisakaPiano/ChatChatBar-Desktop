@@ -32,6 +32,12 @@ class WorldBookRepository(private val storage: JsonFileStorage) {
         }
     }
 
+    internal suspend fun <R> withMigrationPublication(block: suspend () -> R): R {
+        initialize()
+        return com.example.chatbar.data.repository.withMigrationPublication(
+            projection, { storage.entityWriteRevision(ENTITY_TYPE) }, { refreshAfterCommit() }, block)
+    }
+
     suspend fun getAll(): List<WorldBook> {
         initialize()
         return projection.current

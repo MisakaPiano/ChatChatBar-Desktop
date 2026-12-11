@@ -43,6 +43,12 @@ class CharacterRepository(private val storage: JsonFileStorage) {
         }
     }
 
+    internal suspend fun <R> withMigrationPublication(block: suspend () -> R): R {
+        initialize()
+        return com.example.chatbar.data.repository.withMigrationPublication(
+            projection, { storage.entityWriteRevision(ENTITY_TYPE) }, { refreshAfterCommit() }, block)
+    }
+
     suspend fun getAll(): List<CharacterCard> {
         initialize()
         return projection.current
@@ -65,10 +71,11 @@ class CharacterRepository(private val storage: JsonFileStorage) {
         val caller = currentCoroutineContext()
         return withContext(NonCancellable) {
             val changed = storage.rewriteEntityIfUnchanged(ENTITY_TYPE, expected.id, expected, planned,
-                CharacterCard.serializer(), checkAdmission = { caller.ensureActive() }) { input, output ->
+                CharacterCard.serializer(), checkAdmission = { caller.ensureActive() },
+                onCurrent = { current -> if (current == null) projection.removed(expected.id) else projection.published(current) }) { input, output ->
                 CharacterSpeakerRawRepresentation.copy(input, output, expected, planned)
             }
-            refreshCache()
+            refreshAfterCommit()
             changed
         }
     }

@@ -36,7 +36,10 @@ internal class PublishedEntityCache<T>(
 
     // A later read failure cannot turn an already published write into a failed
     // write. Keep the last-good rows and report the refresh problem separately.
-    suspend fun reloadAfterCommit(warning: String, load: suspend (Boolean) -> List<T>) = reload(warning, load)
+    suspend fun reloadAfterCommit(warning: String, load: suspend (Boolean) -> List<T>) {
+        if (migrationDefersReload(this)) return
+        reload(warning, load)
+    }
 
     private suspend fun reload(warning: String?, load: suspend (Boolean) -> List<T>) {
         while (true) {

@@ -425,10 +425,11 @@ class JsonFileStorage(private val context: Context) {
      * The transformer owns the raw representation; validate before journal/move/cache publication. */
     internal suspend fun <T : Any> rewriteEntityIfUnchanged(
         entityType: String, id: String, expected: T, planned: T, serializer: KSerializer<T>,
-        checkAdmission: () -> Unit, rewrite: (Reader, Writer) -> Unit
+        checkAdmission: () -> Unit, onCurrent: ((T?) -> Unit)? = null, rewrite: (Reader, Writer) -> Unit
     ): Boolean = mutateEntities(entityType, changedIds = { setOf(id) }) {
         withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
             checkAdmission()
+            val published = if (onCurrent == null) planned else freezeForPublication(planned, serializer)
             val directory = entityDir(entityType).canonicalFile
             val file = entityFile(entityType, id)
             require(id.isNotBlank() && file.name == "$id.json" && file.canonicalFile.parentFile == directory) {
@@ -437,12 +438,14 @@ class JsonFileStorage(private val context: Context) {
             if (Files.notExists(file.toPath())) {
                 val flow = getCacheFlow<T>(entityType)
                 flow.value = flow.value - id
+                onCurrent?.invoke(null)
                 return@withContext false
             }
             val current = decodeStoredJson(file, serializer)
             if (current != expected) {
                 val flow = getCacheFlow<T>(entityType)
                 flow.value = flow.value + (id to current)
+                onCurrent?.invoke(current)
                 return@withContext false
             }
             checkAdmission()
@@ -458,12 +461,12 @@ class JsonFileStorage(private val context: Context) {
                     }
                 }
             }, validate = { staged ->
-                check(decodeStoredJson(staged, serializer) == planned) {
+                check(decodeStoredJson(staged, serializer) == published) {
                     "迁移改动超出预期，原文件已保留"
                 }
-            })
+            }, checkActive = checkAdmission, onPublished = { onCurrent?.invoke(published) })
             val flow = getCacheFlow<T>(entityType)
-            flow.value = flow.value + (id to planned)
+            flow.value = flow.value + (id to published)
             true
         }
     }
