@@ -13,10 +13,14 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: after-pr32-alias50
-            source: 84721b276d8dd33a699d0dec99b0094f0d716ddd
+          - label: before-pr32-nonempty1
+            source: 5b55ddb0b5ef827d0eccf7b437d97e1c33d187b8
             prepare: prepare-r08-host.py
-            filters: --tests com.example.chatbar.domain.backup.R08MediaOwnerShapeTest --tests com.example.chatbar.domain.backup.R08OwnerProjectionCompatibilityTest --tests com.example.chatbar.domain.backup.R08ReservedOwnerKeyTest --tests com.example.chatbar.domain.backup.BackupJsonStreamTest --tests com.example.chatbar.data.repository.VoiceMessageRepositoryTest.*shared*owner* --tests com.example.chatbar.domain.chat.PlayerAvatarCommittedRetentionTest.globalReplacementReclaimsOnlyTheSupersededCommittedImage --tests com.example.chatbar.domain.chat.PlayerAvatarCommittedRetentionTest.sharedGlobalAndSessionReferenceSurvivesUntilLastSessionIsDeleted --tests com.example.chatbar.domain.chat.PlayerAvatarCommittedRetentionTest.unreadableReferenceStoreKeepsTheCandidateInsteadOfGuessingItIsUnused --tests com.example.chatbar.domain.chat.PlayerAvatarCommittedRetentionTest.aUriAliasInAnotherSessionProtectsTheSamePhysicalImage --tests com.example.chatbar.domain.chat.PlayerAvatarCommittedRetentionTest.activeEditorPinIsRespectedByCharacterCleanup --tests com.example.chatbar.domain.chat.PlayerAvatarCommittedRetentionTest.activeEditorPinIsRespectedByReplyCleanup --tests com.example.chatbar.domain.backup.R08PolymorphicOwnerContextTest --tests com.example.chatbar.domain.chat.FunctionalAlignmentPolicyTest --tests com.example.chatbar.domain.backup.R08RegisteredOwnerAliasTest
+            filters: --tests com.example.chatbar.domain.backup.R08LegacyParticipationPayloadTest
+          - label: after-pr32-nonempty1
+            source: f8d002d6da77690c95686048f79fdbecbcf4ae3f
+            prepare: prepare-r08-host.py
+            filters: --tests com.example.chatbar.domain.backup.R08LegacyParticipationPayloadTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
