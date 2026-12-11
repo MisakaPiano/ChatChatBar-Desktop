@@ -1,4 +1,4 @@
-name: R07 Character actual Save and durable draft baseline
+name: R07 Character actual Save and durable draft candidate
 on:
   push:
     branches: [validation/android-raw-origin-safety-20261210]
@@ -13,12 +13,8 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: r07-character-upstream-entry3
-            source: 1848abb7596cc1cfd31010334b8b274da0859d13
-            prepare: prepare-r01-host.py
-            filters: --tests com.example.chatbar.data.repository.R07CharacterSaveEntryHostTest
-          - label: r07-character-core-entry3
-            source: 279aca3a1fd760cc4ee33aee14f528e47ee48852
+          - label: r07-character-after-entry3
+            source: 1d1c0b37707ccbdc3af0f71ce52f2c4becd8f361
             prepare: prepare-r01-host.py
             filters: --tests com.example.chatbar.data.repository.R07CharacterSaveEntryHostTest
     env:
