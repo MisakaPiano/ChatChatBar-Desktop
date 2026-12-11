@@ -1,4 +1,4 @@
-name: R10 persistent owner draft media retention
+name: R08 registered media owner shape admission
 on:
   push:
     branches: [validation/android-raw-origin-safety-20261210]
@@ -13,10 +13,14 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: after-r10-root19
-            source: 57794e67fedcbc7703b4c8bdf34edd40e7e78d49
-            prepare: prepare-r10-host.py
-            filters: --tests com.example.chatbar.domain.draft.R10PersistentDraftOwnerHostTest --tests com.example.chatbar.domain.draft.R10ManageDraftOwnerHostTest --tests com.example.chatbar.domain.draft.R10DraftRetirementOwnerTest --tests com.example.chatbar.domain.draft.R10DraftRetirementBoundaryTest --tests com.example.chatbar.domain.draft.R10DraftNamespaceGuardTest --tests com.example.chatbar.domain.draft.R10DraftRootGuardTest
+          - label: before-pr32-alias4
+            source: 1848abb7596cc1cfd31010334b8b274da0859d13
+            prepare: prepare-r08-host.py
+            filters: --tests com.example.chatbar.domain.backup.R08RegisteredOwnerAliasTest.*RemainsReadableDuringRetirement
+          - label: counter-pr32-5b-alias4
+            source: 5b55ddb0b5ef827d0eccf7b437d97e1c33d187b8
+            prepare: prepare-r08-host.py
+            filters: --tests com.example.chatbar.domain.backup.R08RegisteredOwnerAliasTest.*RemainsReadableDuringRetirement
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -55,7 +59,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: r10-${{ matrix.label }}-original
+          name: r08-${{ matrix.label }}-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/r07-evidence/
