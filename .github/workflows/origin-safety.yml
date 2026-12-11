@@ -13,14 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: counter-pr33-parent-driver1
-            source: a9012e16b24c6d12de39096f667c7a1f6f34971d
+          - label: after-pr33-actual-cancel2
+            source: 28f15f8ff1235ed09bd43a72d6ddefa5b4978b83
             prepare: prepare-r10-host.py
-            filters: --tests com.example.chatbar.domain.draft.R10FormalRetirementFailureHostTest
-          - label: after-pr33-parent-driver1
-            source: 384d7676c3cff6e52dce99f53aba1cbeb2254091
-            prepare: prepare-r10-host.py
-            filters: --tests com.example.chatbar.domain.draft.R10FormalRetirementFailureHostTest
+            filters: --tests com.example.chatbar.domain.draft.R10RetirementCancellationHostTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
