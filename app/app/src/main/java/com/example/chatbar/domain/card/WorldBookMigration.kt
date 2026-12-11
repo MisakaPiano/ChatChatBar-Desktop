@@ -65,11 +65,24 @@ class WorldBookMigration(
         original: WorldBook, book: WorldBook, cardId: String, preserveSource: Boolean
     ): String = with(scope) {
         val sourceFingerprint = fingerprint(raw, WorldBook.serializer())
+        val ownedPaths = buildSet {
+            add("/id"); add("/createdAt"); add("/updatedAt")
+            original.entries.indices.forEach { add("/entries/$it/id") }
+            if (original.name.isBlank()) add("/name")
+            if (!preserveSource) { add("/sourcePresetKey"); add("/sourcePresetVersion") }
+        }
+        val sourceScalars = retainedScalars(raw, WorldBook.serializer(), ownedPaths)
         fun canReuse(id: String, candidate: WorldBook): Boolean? {
             val existing = read(BOOKS, id, WorldBook.serializer()) ?: return null
             if (existing.id != id) throw IOException("独立世界书身份与原文件不符，未修改原件")
-            return existing.sameLegacyContent(candidate, preserveSource) &&
-                fingerprint(file(BOOKS, id), WorldBook.serializer()) == sourceFingerprint
+            if (!existing.sameLegacyContent(candidate, preserveSource)) return false
+            val existingFile = file(BOOKS, id)
+            if (fingerprint(existingFile, WorldBook.serializer()) != sourceFingerprint) return false
+            val existingScalars = retainedScalars(existingFile, WorldBook.serializer(), ownedPaths)
+            // Extra declared default fields in the target do not consume a
+            // source token; every non-owned token actually present in the
+            // source must, however, survive at the same declared item path.
+            return sourceScalars.all { (path, tokens) -> existingScalars[path] == tokens }
         }
         fun create(candidate: WorldBook) {
             val remap = if (candidate.entries.map { it.id } == original.entries.map { it.id }) emptyMap()

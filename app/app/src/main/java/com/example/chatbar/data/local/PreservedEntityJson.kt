@@ -69,6 +69,47 @@ internal object PreservedEntityJson {
         return requireNotNull(member.value.items).map { unownedNodeFingerprint(it, source, json, checkActive) }
     }
 
+    /** Declared scalar tokens which a representation-consuming migration must
+     * retain. Field order/formatting is not identity; duplicate occurrences at
+     * one declared path remain an ordered list, never last-value-wins. */
+    fun retainedScalarFingerprints(source: File, descriptor: SerialDescriptor, json: Json,
+                                   ignoredPaths: Set<String>, checkActive: () -> Unit = {}): Map<String, List<String>> {
+        val root = Parser(source, json, checkActive).use { it.root(descriptor) }
+        val values = linkedMapOf<String, MutableList<String>>()
+        RandomAccessFile(source, "r").use { file ->
+            fun record(node: Node, path: String, emptyContainer: String? = null) {
+                val digest = MessageDigest.getInstance("SHA-256")
+                if (emptyContainer != null) digest.update(emptyContainer.toByteArray(Charsets.UTF_8))
+                else {
+                    val sink = object : OutputStream() {
+                        override fun write(value: Int) { digest.update(value.toByte()) }
+                        override fun write(bytes: ByteArray, offset: Int, length: Int) { digest.update(bytes, offset, length) }
+                    }
+                    Renderer(file, sink, json, checkActive).copy(node.start, node.end)
+                }
+                values.getOrPut(path) { mutableListOf() } += digest.digest().joinToString("") { "%02x".format(it) }
+            }
+            fun visit(node: Node, path: String) {
+                checkActive()
+                if (path in ignoredPaths) return
+                val members = node.members
+                val items = node.items
+                if (members != null) {
+                    if (members.isEmpty()) record(node, path, "empty-object")
+                    else members.forEach { member ->
+                        member.logical?.let { visit(member.value, path + "/" + pointer(it)) }
+                    }
+                } else if (items != null) {
+                    if (items.isEmpty()) record(node, path, "empty-array")
+                    else items.forEachIndexed { index, item -> visit(item, "$path/$index") }
+                } else record(node, path)
+            }
+            visit(root, "")
+        }
+        return values.mapValues { it.value.toList() }
+    }
+
+
     private fun unownedNodeFingerprint(root: Node, source: File, json: Json, checkActive: () -> Unit): String {
         val digest = MessageDigest.getInstance("SHA-256")
         val sink = object : OutputStream() {
