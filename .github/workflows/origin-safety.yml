@@ -1,4 +1,4 @@
-name: R08 registered media owner shape admission
+name: R01 actual migration read observation
 on:
   push:
     branches: [validation/android-raw-origin-safety-20261210]
@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: after-pr32-fixture9-reachable
-            source: 5b55ddb0b5ef827d0eccf7b437d97e1c33d187b8
-            prepare: prepare-r08-host.py
-            filters: --tests com.example.chatbar.domain.chat.FunctionalAlignmentPolicyTest
+          - label: before-r01-observe4
+            source: 1848abb7596cc1cfd31010334b8b274da0859d13
+            prepare: prepare-r01-host.py
+            filters: --tests com.example.chatbar.domain.card.R01MigrationReadObservationTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -55,7 +55,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: r08-${{ matrix.label }}-original
+          name: r01-${{ matrix.label }}-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/r07-evidence/
