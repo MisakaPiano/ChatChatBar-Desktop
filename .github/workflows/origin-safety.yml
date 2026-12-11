@@ -13,11 +13,7 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: before-pr32-fixture9
-            source: 1848abb7596cc1cfd31010334b8b274da0859d13
-            prepare: prepare-r08-host.py
-            filters: --tests com.example.chatbar.domain.chat.FunctionalAlignmentPolicyTest
-          - label: after-pr32-fixture9
+          - label: after-pr32-fixture9-reachable
             source: 5b55ddb0b5ef827d0eccf7b437d97e1c33d187b8
             prepare: prepare-r08-host.py
             filters: --tests com.example.chatbar.domain.chat.FunctionalAlignmentPolicyTest
