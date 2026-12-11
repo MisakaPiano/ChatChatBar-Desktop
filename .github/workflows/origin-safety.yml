@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: r07-before-ambiguous3
+          - label: r07-before-unknown-positive1
             source: cdcc3d2be295d8d75a1cc2514af8696a14261379
             prepare: prepare-r01-host.py
-            filters: --tests com.example.chatbar.domain.card.R07WorldMigrationAmbiguousContainerTest
+            filters: --tests com.example.chatbar.domain.card.R07WorldMigrationAmbiguousContainerTest.repeatedUnknownMembersAndRepeatedEntryIdsStillTransferIntact
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key

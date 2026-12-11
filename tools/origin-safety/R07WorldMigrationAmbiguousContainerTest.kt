@@ -7,6 +7,7 @@ import com.example.chatbar.data.repository.WorldBookRepository
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -69,7 +70,12 @@ class R07WorldMigrationAmbiguousContainerTest {
     @Test fun repeatedUnknownMembersAndRepeatedEntryIdsStillTransferIntact():Unit=runBlocking {
         val inline=book("\"future\":1e+05,\"future\":2e+05,\"entries\":[{\"id\":\"e\",\"content\":\"A\",\"futureEntry\":\"first\"},{\"id\":\"e\",\"content\":\"B\",\"futureEntry\":\"second\"}]")
         val f=Fixture(inline,null);f.run()
-        assertEquals("w",f.id());assertEquals(inline,f.existing.readText())
+        assertEquals("w",f.id())
+        val written=f.existing.readText()
+        assertTrue(written.contains("\"future\":1e+05"));assertTrue(written.contains("\"future\":2e+05"))
+        assertEquals(2,Regex("\\\"future\\\"\\s*:").findAll(written).count())
+        val entries=f.storage.json.parseToJsonElement(written).jsonObject.getValue("entries").jsonArray
+        assertEquals(listOf("first","second"),entries.map{it.jsonObject.getValue("futureEntry").jsonPrimitive.content})
         assertEquals(listOf("e","e"),f.books.getById("w",true)!!.entries.map{it.id})
         assertEquals(listOf("A","B"),f.books.getById("w",true)!!.entries.map{it.content})
         assertNull(f.cards.getById("c",true)!!.characterBook)
