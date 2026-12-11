@@ -13,14 +13,14 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: before-r10-boundary4
+          - label: before-r10-namespace4
             source: 1848abb7596cc1cfd31010334b8b274da0859d13
             prepare: prepare-r10-host.py
-            filters: --tests com.example.chatbar.domain.draft.R10DraftRetirementBoundaryTest
-          - label: after-r10-boundary4
+            filters: --tests com.example.chatbar.domain.draft.R10DraftNamespaceGuardTest
+          - label: counter-ce9a-namespace4
             source: ce9ae04c3d3a19a3d308b21050a43facee2879a8
             prepare: prepare-r10-host.py
-            filters: --tests com.example.chatbar.domain.draft.R10DraftRetirementBoundaryTest
+            filters: --tests com.example.chatbar.domain.draft.R10DraftNamespaceGuardTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
