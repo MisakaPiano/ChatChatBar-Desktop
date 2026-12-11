@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: r07-character-v3-preservation18
+          - label: r07-character-v3-open-delete1
             source: 08f7ae8bc0b0ab1b590a5ee1d25cbaa30784b478
             prepare: prepare-r01-host.py
-            filters: --tests com.example.chatbar.data.repository.R07CharacterSaveEntryHostTest --tests com.example.chatbar.data.repository.R07CharacterRawLifecycleHostTest
+            filters: --tests com.example.chatbar.data.repository.R07CharacterRawLifecycleHostTest.deletingFormalSourceDoesNotLetOpenEditorRecreateOldIdentity
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key

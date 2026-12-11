@@ -118,10 +118,10 @@ class R07CharacterRawLifecycleHostTest {
         models.add(it); drive { it.draftReady }
     }
 
-    private fun save(vm: CharacterEditViewModel) {
+    private fun save(vm: CharacterEditViewModel, asNew: Boolean = false) {
         assertTrue("Synthetic final input must be valid: ${vm.validateForSave()}", vm.validateForSave().isEmpty())
         var success = false
-        vm.saveCharacterCard(onSuccess = { success = true })
+        vm.saveCharacterCard(onSuccess = { success = true }, saveAsNew = asNew)
         drive { success || (!vm.isSaving.value && vm.indexingStatus.value?.startsWith("角色卡保存失败") == true) }
         assertTrue("Actual legal Save handler must succeed; status=${vm.indexingStatus.value}", success)
     }
@@ -285,5 +285,19 @@ class R07CharacterRawLifecycleHostTest {
         vm.applyRewriteDraft(); save(vm)
         assertRawOwners(cardFile, listOf("hidden", null))
         assertEquals("Generated", vm.charactersList.last().name)
+    }
+
+    @Test fun deletingFormalSourceDoesNotLetOpenEditorRecreateOldIdentity() {
+        val vm = editor(); vm.charactersList[0] = vm.charactersList[0].copy(profile = "Still open input")
+        runBlocking { app.characterRepository.delete("c") }; assertFalse(cardFile.exists())
+        var success = false; vm.saveCharacterCard({ success = true })
+        drive { success || (!vm.isSaving.value && vm.indexingStatus.value != null) }
+        assertFalse("A retained editor must not silently recreate the deleted formal identity", success)
+        assertFalse(cardFile.exists())
+        save(vm, asNew = true)
+        val saved = runBlocking { app.characterRepository.getAll() }.single()
+        assertNotEquals("c", saved.id); assertFalse(cardFile.exists())
+        assertRawOwners(File(app.filesDir, "entities/character_cards/${saved.id}.json"), listOf("left", "right"))
+        assertEquals("Still open input", saved.characters.first().profile)
     }
 }
