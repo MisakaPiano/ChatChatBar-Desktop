@@ -1,4 +1,4 @@
-name: R01 actual migration read observation
+name: R10 persistent owner draft media retention
 on:
   push:
     branches: [validation/android-raw-origin-safety-20261210]
@@ -13,14 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: pr28-r01-dirty2
-            source: 4351b3d54eea13baf7d02c9866842552929d608d
-            prepare: prepare-r01-host.py
-            filters: --tests com.example.chatbar.domain.card.R01MigrationReadObservationTest.everyDirtySpeakerReadGrowth --tests com.example.chatbar.domain.card.R01MigrationReadObservationTest.dirtyWorldBookBindingReadGrowth
-          - label: pr25-r01-dirty2
-            source: bd5f4f0aeadc25d2f5b4bc3941bbe2bf546c3259
-            prepare: prepare-r01-host.py
-            filters: --tests com.example.chatbar.domain.card.R01MigrationReadObservationTest.everyDirtySpeakerReadGrowth --tests com.example.chatbar.domain.card.R01MigrationReadObservationTest.dirtyWorldBookBindingReadGrowth
+          - label: before-r10-durable4
+            source: 1848abb7596cc1cfd31010334b8b274da0859d13
+            prepare: prepare-r10-host.py
+            filters: --tests com.example.chatbar.domain.draft.R10PersistentDraftOwnerHostTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -59,7 +55,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: r01-${{ matrix.label }}-original
+          name: r10-${{ matrix.label }}-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/r07-evidence/
