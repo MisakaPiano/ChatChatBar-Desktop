@@ -300,4 +300,67 @@ class R07CharacterRawLifecycleHostTest {
         assertRawOwners(File(app.filesDir, "entities/character_cards/${saved.id}.json"), listOf("left", "right"))
         assertEquals("Still open input", saved.characters.first().profile)
     }
+
+    private fun rejectDeletedOriginal(vm: CharacterEditViewModel) {
+        runBlocking { app.characterRepository.delete("c") }; assertFalse(cardFile.exists())
+        var success = false; vm.saveCharacterCard({ success = true })
+        drive { success || (!vm.isSaving.value && vm.indexingStatus.value != null) }
+        assertFalse(success); assertFalse(cardFile.exists())
+    }
+
+    private fun moveSelectedDraftToNewSlot(vm: CharacterEditViewModel): Pair<File, File> {
+        vm.charactersList[0] = vm.charactersList[0].copy(profile = "Moved recovery input")
+        val old = draft(vm); rejectDeletedOriginal(vm)
+        var done = false; vm.saveDraftAndExit { done = true }; drive { done }
+        val moved = File(app.filesDir, "entities/edit_drafts/character_card_new.json")
+        assertTrue(moved.isFile)
+        assertTrue(moved.readText().contains("Moved recovery input"))
+        return old to moved
+    }
+
+    @Test fun formalSaveConsumesBothOwnedDraftSlotsAfterSourceDeletion() {
+        val vm = editor(); val (old, moved) = moveSelectedDraftToNewSlot(vm)
+        save(vm, asNew = true)
+        assertFalse("The selected old target draft must not be left as a stale recovery", old.exists())
+        assertFalse(moved.exists())
+        val saved = runBlocking { app.characterRepository.getAll() }.single()
+        assertRawOwners(File(app.filesDir, "entities/character_cards/${saved.id}.json"), listOf("left", "right"))
+    }
+
+    @Test fun changedOldDraftSlotIsPreservedDuringNewCopyCleanup() {
+        val vm = editor(); val (old, moved) = moveSelectedDraftToNewSlot(vm)
+        val newer = old.readText().trimEnd().dropLast(1) + ",\"futureWrapper\":{\"value\":9e+06}}"
+        old.writeText(newer)
+        save(vm, asNew = true)
+        assertEquals("A newer raw draft must not be consumed by an old owner", newer, old.readText())
+        assertFalse(moved.exists())
+        val saved = runBlocking { app.characterRepository.getAll() }.single()
+        assertRawOwners(File(app.filesDir, "entities/character_cards/${saved.id}.json"), listOf("left", "right"))
+    }
+
+    @Test fun independentNewDraftBlocksSlotMoveButSurvivesExplicitCopy() {
+        val vm = editor(); vm.charactersList[0] = vm.charactersList[0].copy(profile = "Selected input")
+        val old = draft(vm); val oldBytes = old.readText(); rejectDeletedOriginal(vm)
+        val independent = File(app.filesDir, "entities/edit_drafts/character_card_new.json")
+        val independentBytes = """{"id":"character_card_new","entityType":"CHARACTER_CARD","mode":"CREATE","draftSessionId":"independent","characterPayload":{"id":"independent","name":"Independent","greeting":"Synthetic independent draft","createdAt":3,"updatedAt":3},"createdAt":3,"updatedAt":3,"futureWrapper":{"value":7e+05}}"""
+        independent.writeText(independentBytes)
+        var done = false; vm.saveDraftAndExit { done = true }
+        drive { done || (!vm.isSaving.value && vm.indexingStatus.value != null) }
+        assertFalse("Moving into another owner's draft slot must be rejected", done)
+        assertEquals(independentBytes, independent.readText()); assertEquals(oldBytes, old.readText())
+        save(vm, asNew = true)
+        assertEquals(independentBytes, independent.readText())
+        assertFalse(old.exists())
+    }
+
+    @Test fun recoveredNewCopyBecomesCurrentTargetForNextSave() {
+        val vm = editor(); rejectDeletedOriginal(vm); save(vm, asNew = true)
+        val first = runBlocking { app.characterRepository.getAll() }.single()
+        vm.greeting = "Saved again on recovered copy"; save(vm)
+        val all = runBlocking { app.characterRepository.getAll() }
+        assertEquals("Saving the recovered editor again must update its new identity", 1, all.size)
+        assertEquals(first.id, all.single().id); assertEquals("Saved again on recovered copy", all.single().greeting)
+        assertFalse(cardFile.exists())
+        assertRawOwners(File(app.filesDir, "entities/character_cards/${first.id}.json"), listOf("left", "right"))
+    }
 }

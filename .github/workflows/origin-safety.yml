@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: r07-character-v4-source-deletion19
+          - label: r07-character-v4-draft-slots4
             source: 0c517abd46ac00caa4f9bb57babe2d8382b01da6
             prepare: prepare-r01-host.py
-            filters: --tests com.example.chatbar.data.repository.R07CharacterSaveEntryHostTest --tests com.example.chatbar.data.repository.R07CharacterRawLifecycleHostTest
+            filters: --tests com.example.chatbar.data.repository.R07CharacterRawLifecycleHostTest.formalSaveConsumesBothOwnedDraftSlotsAfterSourceDeletion --tests com.example.chatbar.data.repository.R07CharacterRawLifecycleHostTest.changedOldDraftSlotIsPreservedDuringNewCopyCleanup --tests com.example.chatbar.data.repository.R07CharacterRawLifecycleHostTest.independentNewDraftBlocksSlotMoveButSurvivesExplicitCopy --tests com.example.chatbar.data.repository.R07CharacterRawLifecycleHostTest.recoveredNewCopyBecomesCurrentTargetForNextSave
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
