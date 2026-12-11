@@ -111,6 +111,8 @@ class CharacterRepository(private val storage: JsonFileStorage) {
             }
             val (raw, before) = characterCardEditPayload(origins.source, storage.json,
                 boundTargetId = planned.id.takeIf { current != null })
+            if (current == null && planned.id == before.id)
+                throw IOException("原角色卡已删除，未重新创建；新副本必须使用新身份")
             if (current != null) {
                 val baseline = if (origins.source.entityType == "edit_drafts")
                     baseUnownedHash ?: fingerprint(raw, CharacterCard.serializer())

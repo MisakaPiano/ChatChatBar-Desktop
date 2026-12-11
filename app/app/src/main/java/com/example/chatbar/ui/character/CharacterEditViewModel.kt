@@ -787,6 +787,14 @@ class CharacterEditViewModel(
                 name = NamePolicy.nextCopyName(name, characterRepository.getAll().map { it.name })
             }
             val targetRecord = targetId?.let { characterRepository.getForEdit(it) }
+            if (targetId != null && targetRecord == null) {
+                // Deletion is a user operation, not a missing initial write.
+                // Retain the editor source for an explicit new-copy decision.
+                sourceDeleted = true
+                _indexingStatus.value = "原角色卡已删除，未重新创建；可以另存为新卡"
+                finishCharacterSave()
+                return@launch
+            }
             val oldCard = targetRecord?.value
             val capturedOrigins = captureOrigins()
             val savingContext = kotlinx.coroutines.currentCoroutineContext()
