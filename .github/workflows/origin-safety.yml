@@ -13,10 +13,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: after-r01-private-partial2
+          - label: after-r01-private-world-partial1
             source: b70df5332c2ababd6fbd923bb4faba02be3f8d5f
             prepare: prepare-r01-host.py
-            filters: --tests com.example.chatbar.domain.card.R01MigrationPartialProgressTest
+            filters: --tests com.example.chatbar.domain.card.R01WorldMigrationPartialProgressTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
