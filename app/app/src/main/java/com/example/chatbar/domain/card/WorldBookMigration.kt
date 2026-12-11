@@ -1,9 +1,12 @@
 package com.example.chatbar.domain.card
 
 import com.example.chatbar.data.local.JsonFileStorage
+import com.example.chatbar.data.local.entity.CharacterCard
 import com.example.chatbar.data.local.entity.WorldBook
 import com.example.chatbar.data.repository.CharacterRepository
 import com.example.chatbar.data.repository.WorldBookRepository
+import java.io.File
+import java.io.IOException
 import java.util.UUID
 import kotlinx.serialization.Serializable
 
@@ -13,89 +16,104 @@ class WorldBookMigration(
     private val worldBookRepository: WorldBookRepository
 ) {
     suspend fun run() {
-        characterRepository.initialize()
+        // A migration cannot treat a tolerant cold list as a complete input.
+        val cardIds = characterRepository.getAllForWorldBookMigration().map { it.id }
         worldBookRepository.initialize()
         var migrated = 0
-        characterRepository.getAll().forEach { card ->
-            val ids = mutableListOf<String>()
-            ids += card.worldBookIds
-            card.boundWorldBookId?.takeIf { it.isNotBlank() }?.let { ids += it }
-            card.characterBook?.let { embedded ->
-                val source = embedded.copy(
-                    name = embedded.name.ifBlank { "${card.name} 世界书" },
-                    sourcePresetKey = card.sourcePresetKey ?: embedded.sourcePresetKey,
-                    sourcePresetVersion = if (card.sourcePresetKey != null) card.sourcePresetVersion else embedded.sourcePresetVersion
-                )
-                val migratedId = persistEmbedded(source, card.id)
-                // Legacy bound IDs pointing at the embedded book follow its new identity.
-                if (migratedId != embedded.id) {
-                    ids.replaceAll { if (it == embedded.id) migratedId else it }
-                }
-                ids += migratedId
-            }
-            val normalizedIds = ids.filter { it.isNotBlank() }.distinct()
-            if (normalizedIds != card.worldBookIds || card.characterBook != null || card.boundWorldBookId != null) {
-                characterRepository.save(
-                    card.copy(
-                        worldBookIds = normalizedIds,
-                        characterBook = null,
-                        boundWorldBookId = null,
-                        updatedAt = System.currentTimeMillis()
+        for (cardId in cardIds) {
+            val changed = storage.withEntityRepresentations(setOf(CARDS, BOOKS)) {
+                val card = read(CARDS, cardId, CharacterCard.serializer()) ?: return@withEntityRepresentations false
+                if (card.id != cardId) throw IOException("角色卡身份与原文件不符，未修改原件")
+                val ids = card.worldBookIds.toMutableList()
+                card.boundWorldBookId?.takeIf { it.isNotBlank() }?.let { ids += it }
+                card.characterBook?.let { embedded ->
+                    val raw = captureField(CARDS, cardId, "characterBook", CharacterCard.serializer())
+                    val inheritsParent = embedded.sourcePresetKey.isNullOrBlank() && card.sourcePresetKey != null
+                    val planned = embedded.copy(
+                        name = embedded.name.ifBlank { "${card.name} 世界书" },
+                        sourcePresetKey = if (inheritsParent) card.sourcePresetKey else embedded.sourcePresetKey,
+                        sourcePresetVersion = if (inheritsParent) card.sourcePresetVersion else embedded.sourcePresetVersion
                     )
-                )
-                migrated++
+                    val id = persistEmbedded(this, raw, embedded, planned, cardId,
+                        preserveSource = !embedded.sourcePresetKey.isNullOrBlank())
+                    if (id != embedded.id) ids.replaceAll { if (it == embedded.id) id else it }
+                    ids += id
+                }
+                val normalized = ids.filter { it.isNotBlank() }.distinct()
+                if (normalized == card.worldBookIds && card.characterBook == null && card.boundWorldBookId == null) {
+                    return@withEntityRepresentations false
+                }
+                val planned = card.copy(worldBookIds = normalized, characterBook = null,
+                    boundWorldBookId = null, updatedAt = System.currentTimeMillis())
+                publish(CARDS, cardId, planned, CharacterCard.serializer(), file(CARDS, cardId), card,
+                    onPublished = characterRepository::representationPublished)
+                true
             }
+            if (changed) migrated++
         }
-        storage.saveSingleton(
-            STATE_TYPE,
-            WorldBookMigrationState(lastRunAt = System.currentTimeMillis(), migratedCharacters = migrated),
-            WorldBookMigrationState.serializer()
-        )
+        // Each successful file publication already updated its own projection,
+        // including partial progress followed by failure or cancellation. A failed
+        // read must never trigger a lossy best-effort reload in a finally block.
+        characterRepository.refreshAfterRepresentationWrite()
+        worldBookRepository.refreshAfterRepresentationWrite()
+        storage.saveSingleton(STATE_TYPE,
+            WorldBookMigrationState(System.currentTimeMillis(), migrated), WorldBookMigrationState.serializer())
     }
 
-    private suspend fun persistEmbedded(book: WorldBook, cardId: String): String {
-        if (book.id.isNotBlank()) {
-            val existing = worldBookRepository.getById(book.id, requireReadable = true)
-            if (existing == null) {
-                worldBookRepository.save(book)
-                return book.id
-            }
-            if (existing.sameLegacyContent(book)) return book.id
+    private fun persistEmbedded(
+        scope: JsonFileStorage.LockedEntityRepresentations, raw: File,
+        original: WorldBook, book: WorldBook, cardId: String, preserveSource: Boolean
+    ): String = with(scope) {
+        val sourceFingerprint = fingerprint(raw, WorldBook.serializer())
+        fun canReuse(id: String, candidate: WorldBook): Boolean? {
+            val existing = read(BOOKS, id, WorldBook.serializer()) ?: return null
+            if (existing.id != id) throw IOException("独立世界书身份与原文件不符，未修改原件")
+            return existing.sameLegacyContent(candidate, preserveSource) &&
+                fingerprint(file(BOOKS, id), WorldBook.serializer()) == sourceFingerprint
         }
-
-        // A retry after saving the separate book must reuse the same ID and entry IDs.
+        fun create(candidate: WorldBook) {
+            val remap = if (candidate.entries.map { it.id } == original.entries.map { it.id }) emptyMap()
+                else mapOf("/entries" to original.entries.zip(candidate.entries) { old, next -> old.id to next.id })
+            publish(BOOKS, candidate.id, candidate, WorldBook.serializer(), raw, original,
+                remappedItemIds = remap, requireMissing = true, preserveAllUnowned = true,
+                onPublished = worldBookRepository::representationPublished)
+        }
+        if (book.id.isNotBlank()) {
+            when (canReuse(book.id, book)) {
+                null -> { create(book); return@with book.id }
+                true -> return@with book.id
+                false -> Unit
+            }
+        }
         var attempt = 0
         while (true) {
             val id = migrationId("book", cardId, book.id, attempt.toString())
             val copy = book.copy(id = id, entries = book.entries.mapIndexed { index, entry ->
                 entry.copy(id = migrationId("entry", id, entry.id, index.toString()))
             })
-            val existing = worldBookRepository.getById(id, requireReadable = true)
-            if (existing == null) {
-                worldBookRepository.save(copy)
-                return id
+            when (canReuse(id, copy)) {
+                null -> { create(copy); return@with id }
+                true -> return@with id
+                false -> attempt++
             }
-            if (existing.sameLegacyContent(copy)) return id
-            attempt++
         }
+        @Suppress("UNREACHABLE_CODE") error("unreachable")
     }
 
-    private fun WorldBook.sameLegacyContent(other: WorldBook): Boolean =
+    private fun WorldBook.sameLegacyContent(other: WorldBook, preserveSource: Boolean): Boolean =
+        (!preserveSource || (sourcePresetKey == other.sourcePresetKey && sourcePresetVersion == other.sourcePresetVersion)) &&
         copy(sourcePresetKey = null, sourcePresetVersion = null, createdAt = 0, updatedAt = 0) ==
             other.copy(sourcePresetKey = null, sourcePresetVersion = null, createdAt = 0, updatedAt = 0)
 
     private companion object {
+        const val CARDS = "character_cards"
+        const val BOOKS = "world_books"
         const val STATE_TYPE = "world_book_migration_state"
-
         fun migrationId(vararg parts: String): String = UUID.nameUUIDFromBytes(
             parts.joinToString(prefix = "chatbar-world-book-migration:", separator = "") { "${it.length}:$it" }
-                .toByteArray(Charsets.UTF_8)
-        ).toString()
+                .toByteArray(Charsets.UTF_8)).toString()
     }
 }
 
 @Serializable
-private data class WorldBookMigrationState(
-    val lastRunAt: Long,
-    val migratedCharacters: Int
-)
+private data class WorldBookMigrationState(val lastRunAt: Long, val migratedCharacters: Int)

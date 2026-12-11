@@ -42,6 +42,19 @@ class CharacterRepository(private val storage: JsonFileStorage) {
         return projection.current
     }
 
+    /** Complete physical input, independent of earlier tolerant UI loading. */
+    internal suspend fun getAllForWorldBookMigration(): List<CharacterCard> {
+        projection.reload {
+            storage.loadAll(ENTITY_TYPE, CharacterCard.serializer(), requireComplete = true)
+        }
+        initialized = true
+        return projection.current
+    }
+
+    internal fun representationPublished(value: CharacterCard) { projection.published(value) }
+
+    internal suspend fun refreshAfterRepresentationWrite() { refreshCache() }
+
     suspend fun getById(id: String, requireReadable: Boolean = false): CharacterCard? {
         return storage.loadEntity(ENTITY_TYPE, id, CharacterCard.serializer(), requireReadable)
     }
