@@ -131,6 +131,18 @@ class CharacterRepository(private val storage: JsonFileStorage) {
         }
     }
 
+    /** A completed history rename may consume its task. Adopt a later receipt
+     * only when its user fields, row order and unmodeled payload still match. */
+    internal suspend fun compatibleEditorReceipt(saved: EntityEditRecord<CharacterCard>, owner: RetainedEntitySource.Owner): EntityEditRecord<CharacterCard> {
+        val latest = getForEdit(saved.value.id, owner) ?: throw IOException("角色卡已保存，但随后被删除，请重新打开")
+        if (latest.source.rawSha256 == saved.source.rawSha256 ||
+            (latest.unownedFingerprint == saved.unownedFingerprint &&
+                withoutDerivedState(latest.value).copy(pendingSpeakerRenameTasks = emptyList()) ==
+                withoutDerivedState(saved.value).copy(pendingSpeakerRenameTasks = emptyList()))) return latest
+        latest.source.retained?.release()
+        throw IOException("角色卡已保存，但随后内容又变化，请重新打开；未覆盖较新数据")
+    }
+
     /** These fields are outputs of indexing, not a concurrent user edit. */
     private fun withoutDerivedState(card: CharacterCard) = card.copy(
         updatedAt = 0, ragIndexStatus = "", ragIndexDone = 0, ragIndexTotal = 0,

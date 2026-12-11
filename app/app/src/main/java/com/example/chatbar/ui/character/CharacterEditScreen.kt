@@ -351,9 +351,8 @@ fun CharacterEditScreen(
         val state = viewModel.restoredOpenModalState ?: return@LaunchedEffect
         when (state.kind) {
             CharacterOpenModalKind.CHARACTER -> {
-                editCharacter = state.character?.let { draft ->
-                    viewModel.charactersList.firstOrNull { it.id == draft.id }
-                }
+                editCharacter = if (state.characterIsNew == true) null else state.characterRowIndex
+                    ?.let(viewModel.charactersList::getOrNull)
                 characterDialogDraft = state.character
                 showCharacterDialog = state.character != null
             }
@@ -844,7 +843,7 @@ fun CharacterEditScreen(
                         editCharacter = null
                         characterDialogDraft = CharacterInfo.create("")
                         viewModel.updateOpenModalState(
-                            CharacterOpenModalState(CharacterOpenModalKind.CHARACTER, character = characterDialogDraft)
+                            CharacterOpenModalState(CharacterOpenModalKind.CHARACTER, character = characterDialogDraft, characterIsNew = true)
                         )
                         showCharacterDialog = true
                     }, variant = ButtonVariant.Ghost)
@@ -862,7 +861,7 @@ fun CharacterEditScreen(
                             editCharacter = character
                             characterDialogDraft = character
                             viewModel.updateOpenModalState(
-                                CharacterOpenModalState(CharacterOpenModalKind.CHARACTER, character = character)
+                                CharacterOpenModalState(CharacterOpenModalKind.CHARACTER, character = character, characterRowIndex = index, characterIsNew = false)
                             )
                             showCharacterDialog = true
                         },
@@ -887,7 +886,7 @@ fun CharacterEditScreen(
                         editCharacter = null
                         characterDialogDraft = CharacterInfo.create("")
                         viewModel.updateOpenModalState(
-                            CharacterOpenModalState(CharacterOpenModalKind.CHARACTER, character = characterDialogDraft)
+                            CharacterOpenModalState(CharacterOpenModalKind.CHARACTER, character = characterDialogDraft, characterIsNew = true)
                         )
                         showCharacterDialog = true
                     }, variant = ButtonVariant.Ghost)
@@ -901,7 +900,7 @@ fun CharacterEditScreen(
                             editCharacter = character
                             characterDialogDraft = character
                             viewModel.updateOpenModalState(
-                                CharacterOpenModalState(CharacterOpenModalKind.CHARACTER, character = character)
+                                CharacterOpenModalState(CharacterOpenModalKind.CHARACTER, character = character, characterRowIndex = index, characterIsNew = false)
                             )
                             showCharacterDialog = true
                         },
@@ -1237,8 +1236,7 @@ fun CharacterEditScreen(
             onSave = { updated ->
                 viewModel.clearCharacterAvatarCandidate(updated.id)
                 viewModel.clearCharacterAppearanceImageCandidate(updated.id)
-                val index = viewModel.charactersList.indexOfFirst { it.id == updated.id }
-                if (index >= 0) viewModel.charactersList[index] = updated else viewModel.charactersList.add(updated)
+                if (!viewModel.saveDialogCharacter(updated)) return@CharacterDialog
                 showCharacterDialog = false
                 characterDialogDraft = null
                 viewModel.updateOpenModalState(null)

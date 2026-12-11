@@ -22,6 +22,8 @@ internal class EditorRowOrigins<T> : AbstractMutableList<T>() {
         val replacements = values.mapIndexed { index, value -> Row(value, sourceIndices[index]) }
         rows.clear(); rows.addAll(replacements)
     }
+    fun tokenAt(index: Int): String = rows[index].token
+    fun indexOfToken(token: String): Int = rows.indexOfFirst { it.token == token }
     fun snapshot(indices: List<Int> = rows.indices.toList()) = Snapshot(
         indices.map { rows[it].token }, indices.map { rows[it].origin }, generation)
     fun adoptPublished(saved: Snapshot): Boolean {

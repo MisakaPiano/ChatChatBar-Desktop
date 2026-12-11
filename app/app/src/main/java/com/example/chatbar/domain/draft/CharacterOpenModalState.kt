@@ -9,7 +9,11 @@ data class CharacterOpenModalState(
     val character: CharacterInfo? = null,
     val documentId: String? = null,
     val documentName: String = "",
-    val documentContent: String = ""
+    val documentContent: String = "",
+    /** Position in the characterPayload saved in this same draft. Null is legacy/unresolved. */
+    val characterRowIndex: Int? = null,
+    /** Explicit creation is separate from an existing row whose ID repeats. */
+    val characterIsNew: Boolean? = null
 )
 
 @Serializable

@@ -450,6 +450,8 @@ class CharacterEditViewModel(
     private val retainedSources = characterRepository.createEditSourceOwner()
     private val representationDrafts = EditorDraftSnapshots()
     private var editSource: EntityEditSource? = null
+    private var editingPersonToken: String? = null
+    private var editingPersonIsNew = false
     private var baseUnownedHash: String? = null
     private var activeCharacterId: String? = characterId
     private data class CapturedOrigins(
@@ -837,11 +839,18 @@ class CharacterEditViewModel(
                 }
             }
             // The original write receipt, not an arbitrary later read, supplies raw provenance.
-            val effectiveCard = savedRecord.value
+            val effectiveRecord = try {
+                characterRepository.compatibleEditorReceipt(savedRecord, retainedSources)
+            } catch (error: Exception) {
+                _indexingStatus.value = error.message ?: "角色卡已保存，请重新打开确认最新状态"
+                finishCharacterSave()
+                return@launch
+            }
+            val effectiveCard = effectiveRecord.value
             activeCharacterId = effectiveCard.id
-            baseUnownedHash = savedRecord.unownedFingerprint
-            editSource = savedRecord.source
-            retainedSources.keepOnly(savedRecord.source.retained)
+            baseUnownedHash = effectiveRecord.unownedFingerprint
+            editSource = effectiveRecord.source
+            retainedSources.keepOnly(effectiveRecord.source.retained)
             _characterCard.value = effectiveCard
             // Keep editable state in sync with the persisted card: state vars still
             // reference draft-asset paths, but the draft session dir is deleted below,
@@ -1023,7 +1032,48 @@ class CharacterEditViewModel(
 
     private var originalDocumentModal: CharacterOpenModalState? = null
 
+    /** All Screen person-dialog commits use the selected row capability, never first ID match. */
+    fun saveDialogCharacter(updated: CharacterInfo): Boolean {
+        if (openModalState?.kind != CharacterOpenModalKind.CHARACTER) return false
+        if (editingPersonIsNew) charactersList.add(updated)
+        else {
+            val index = editingPersonToken?.let(characterRows::indexOfToken) ?: -1
+            if (index !in charactersList.indices) {
+                _indexingStatus.value = "编辑的人物已变化，请重新选择后保存"
+                return false
+            }
+            charactersList[index] = updated
+        }
+        return true
+    }
+
+    private fun bindPersonModal(state: CharacterOpenModalState?) {
+        editingPersonToken = null; editingPersonIsNew = false
+        if (state?.kind != CharacterOpenModalKind.CHARACTER || state.character == null) return
+        editingPersonIsNew = state.characterIsNew == true ||
+            (state.characterIsNew == null && state.characterRowIndex == null && charactersList.none { it.id == state.character.id })
+        if (editingPersonIsNew) return
+        val index = state.characterRowIndex?.takeIf { index ->
+            index in charactersList.indices && charactersList[index].id == state.character.id
+        } ?: if (state.characterRowIndex == null && state.characterIsNew == null) {
+            // Only a unique legacy row can be recovered without a saved position.
+            charactersList.indices.filter { charactersList[it].id == state.character.id }.singleOrNull()
+        } else null
+        editingPersonToken = index?.let(characterRows::tokenAt)
+    }
+
+    private fun modalForDraft(): CharacterOpenModalState? = openModalState?.let { state ->
+        if (state.kind != CharacterOpenModalKind.CHARACTER) state
+        else {
+            val visible = charactersList.indices.filter { !CharacterPlaceholderPolicy.isEmpty(charactersList[it]) }
+            val row = editingPersonToken?.let(characterRows::indexOfToken)
+            state.copy(characterRowIndex = row?.let(visible::indexOf)?.takeIf { it >= 0 },
+                characterIsNew = editingPersonIsNew)
+        }
+    }
+
     fun updateOpenModalState(state: CharacterOpenModalState?) {
+        if (openModalState == null || state == null || state.kind != openModalState?.kind) bindPersonModal(state)
         if (state?.kind != CharacterOpenModalKind.EDIT_DOCUMENT) {
             originalDocumentModal = null
         } else if (openModalState?.documentId != state.documentId) {
@@ -1077,7 +1127,7 @@ class CharacterEditViewModel(
             draftAssetPaths = draftAssetPaths,
             pendingDeletedAssets = pendingDeletedAssets.toList(),
             pendingDeletedDocumentIds = pendingDeletedDocumentIds.toList(),
-            openModalState = openModalState?.let {
+            openModalState = modalForDraft()?.let {
                 draftJson.encodeToString(CharacterOpenModalState.serializer(), it)
             }
         )
@@ -1127,8 +1177,9 @@ class CharacterEditViewModel(
             runCatching { draftJson.decodeFromString(CharacterOpenModalState.serializer(), it) }.getOrNull()
         }
         openModalState = state
+        bindPersonModal(state)
         originalDocumentModal = null
-        restoredOpenModalState = state
+        restoredOpenModalState = modalForDraft()
     }
 
     fun switchEditMode(target: CharacterEditMode) {
