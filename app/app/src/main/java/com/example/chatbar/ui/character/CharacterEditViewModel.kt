@@ -1138,7 +1138,14 @@ class CharacterEditViewModel(
 
     private fun modalForDraft(): CharacterOpenModalState? = openModalState?.let { state ->
         if (state.kind == CharacterOpenModalKind.EDIT_DOCUMENT) {
-            state.copy(documentRowIndex = editingDocumentToken?.let(documentRows::indexOfToken)?.takeIf { it >= 0 },
+            // A live token alone is not authority: keep the same original-value
+            // check as hot saves before carrying this selection into a cold draft.
+            val original = editingDocumentOriginal
+            val row = editingDocumentToken?.let(documentRows::indexOfToken)?.takeIf {
+                it in documentsList.indices && original != null &&
+                    documentsList[it].withoutIndexState() == original.withoutIndexState()
+            }
+            state.copy(documentRowIndex = row,
                 documentSelectionTracked = true)
         } else if (state.kind != CharacterOpenModalKind.CHARACTER) state
         else {
