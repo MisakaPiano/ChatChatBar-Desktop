@@ -19,7 +19,7 @@ with Path('app/app/build.gradle.kts').open('a') as f:
  f.write('\ntasks.withType<org.gradle.api.tasks.testing.Test>().configureEach { maxHeapSize = "2g"; systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2"); testLogging { events("started", "passed", "failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL } }\n')
 assert all(hashlib.sha256(Path(p).read_bytes()).hexdigest()==h for p,h in before.items())
 out=Path('app/app/build/origin-safety-evidence');out.mkdir(parents=True,exist_ok=True)
-(out/'SOURCE_IDENTITY.json').write_text(json.dumps({'source':expected,'mainUnchanged':True,'mainHashes':before,'originalTestHashes':originalTestHashes,'testHashes':{name:hashlib.sha256((Path('tools/origin-safety')/(name+'.kt')).read_bytes()).hexdigest() for name in tests},'scope':'R07 selected document ordinary save and cold draft; synthetic host only, no device/API'},indent=2))
+(out/'SOURCE_IDENTITY.json').write_text(json.dumps({'source':expected,'mainUnchanged':True,'mainHashes':before,'originalTestHashes':originalTestHashes,'testHashes':{name:hashlib.sha256((Path('tools/origin-safety')/(name+'.kt')).read_bytes()).hexdigest() for name in tests},'scope':'R07 COLD02 ordinary API draft witness and normal controls; synthetic host only, no UI/device/API claim'},indent=2))
 
 _cfg=Path("app/app/build.gradle.kts")
 _cfg.write_text("import java.security.MessageDigest as DraftSdkDigest\nimport java.util.Properties as DraftSdkProperties\n" + _cfg.read_text())
@@ -36,7 +36,7 @@ with Path('app/app/build.gradle.kts').open('a') as f:
 # Test-control identity: preserve the candidate's entire original test tree;
 # the single added frozen synthetic class is the only permitted overlay.
 assert all(hashlib.sha256(Path(p).read_bytes()).hexdigest()==h for p,h in originalTests.items())
-overlay=Path('app/app/src/test/java/com/example/chatbar/data/repository/R07DocumentOriginHostTest.kt')
+overlay=Path('app/app/src/test/java/com/example/chatbar/data/repository/R07DocumentColdWitnessHostTest.kt')
 assert overlay.is_file()
 assert set(str(p) for p in Path('app/app/src/test').rglob('*') if p.is_file()) == set(originalTests) | {str(overlay)}
 (out/'TEST_TREE_IDENTITY.json').write_text(json.dumps({
