@@ -1,7 +1,7 @@
-name: R07 document same-nine fixture correction
+name: PR27 inline explicit dependency comparison13
 on:
   push:
-    branches: [validation/r07-document-origin9-v2-20261212]
+    branches: [validation/pr27-inline-dependencies13-20261212]
 permissions:
   contents: read
 jobs:
@@ -13,14 +13,14 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: r07-document9-v2-old481
-            source: 48167a488c2cf093d12ff516db0adca348a6bb95
-            prepare: prepare-r01-host.py
-            filters: --tests com.example.chatbar.data.repository.R07DocumentOriginHostTest
-          - label: r07-document9-v2-new33-affected5
-            source: 33d707e592188c03514ae34b484f42b769cc9a2f
-            prepare: prepare-r01-host.py
-            filters: --tests com.example.chatbar.data.repository.R07DocumentOriginHostTest.selectedSecondDocumentSurvivesRealSaveAndColdRead --tests com.example.chatbar.data.repository.R07DocumentOriginHostTest.uniqueLegacyModalStillRestores --tests com.example.chatbar.data.repository.R07DocumentOriginHostTest.identicalKnownDocumentsKeepSelectedRawOwner --tests com.example.chatbar.data.repository.R07DocumentOriginHostTest.coldDraftRestoresSecondDocumentModal --tests com.example.chatbar.data.repository.R07DocumentOriginHostTest.uniqueDocumentStillSavesThroughRealEntry
+          - label: pr27-inline13-before211
+            source: 211ea96bcb5de7cc2951ef6403f42f3b8ad17a5e
+            prepare: prepare-pr27-inline13.py
+            filters: --tests com.example.chatbar.domain.card.WorldBookPackageInlineDependencyEntryTest --tests com.example.chatbar.domain.card.WorldBookPackageInlinePolicyTest --tests com.example.chatbar.domain.card.WorldBookPackageVersionRoundTripTest.legacyInlineDistinctVersionRemainsBoundAlongsideExplicitVersion
+          - label: pr27-inline13-afterf452
+            source: f452928a22e8f357c42a4e718008c033e32bc1d7
+            prepare: prepare-pr27-inline13.py
+            filters: --tests com.example.chatbar.domain.card.WorldBookPackageInlineDependencyEntryTest --tests com.example.chatbar.domain.card.WorldBookPackageInlinePolicyTest --tests com.example.chatbar.domain.card.WorldBookPackageVersionRoundTripTest.legacyInlineDistinctVersionRemainsBoundAlongsideExplicitVersion
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
@@ -59,7 +59,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: r07-${{ matrix.label }}-original
+          name: inline-${{ matrix.label }}-original
           path: |
             app/app/build/origin-safety-evidence/
             app/app/build/r07-evidence/
