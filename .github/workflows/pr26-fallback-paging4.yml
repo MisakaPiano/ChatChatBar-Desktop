@@ -1,0 +1,51 @@
+name: PR26 double-failure baseline four UI cases
+on:
+  push:
+    branches: [validation/pr26-fallback-paging4-old801-20261212]
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CHATBAR_SUPABASE_URL: https://synthetic.invalid
+      CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
+    steps:
+      - uses: actions/checkout@v4
+      - name: Freeze four synthetic cases and select unchanged public source
+        run: |
+          cp -R tools/pr26-fallback "$RUNNER_TEMP/pr26-fallback"
+          git fetch --no-tags --depth=1 origin 80128e46f3a024cfbe781ec3d2fa95e78229b754
+          git checkout --detach 80128e46f3a024cfbe781ec3d2fa95e78229b754
+          mkdir -p tools/origin-safety
+          cp "$RUNNER_TEMP/pr26-fallback/ChatSearchFallbackPagingHostUiTest.kt" tools/origin-safety/
+          cp "$RUNNER_TEMP/pr26-fallback/prepare-fallback-ui.py" tools/origin-safety/
+          cp "$RUNNER_TEMP/pr26-fallback/run-fallback-ui4.py" tools/origin-safety/
+          python3 tools/origin-safety/prepare-fallback-ui.py 80128e46f3a024cfbe781ec3d2fa95e78229b754
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Run only four actual Home Chat UI methods serially
+        run: |
+          chmod +x app/gradlew
+          python3 tools/origin-safety/run-fallback-ui4.py
+      - name: Preserve exact production identity even on failure
+        if: always()
+        run: |
+          mkdir -p app/app/build/origin-safety-evidence
+          git rev-parse HEAD > app/app/build/origin-safety-evidence/source-sha.txt
+          git diff -- app/app/src/main > app/app/build/origin-safety-evidence/main-source-diff.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr26-old801-fallback4-original
+          path: |
+            app/app/build/origin-safety-evidence/
+            app/app/build/search-ui-evidence/
