@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess,hashlib,shutil,json,sys
 expected=sys.argv[1]
 assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()==expected
+originalTests={str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in Path('app/app/src/test').rglob('*') if p.is_file()}
 before={str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in Path('app/app/src/main').rglob('*.kt')}
 import re
 qualified = sorted(set(re.findall(r'--tests\s+(com\.example\.chatbar\.[A-Za-z0-9_.]+)', sys.argv[2])))
@@ -18,7 +19,7 @@ with Path('app/app/build.gradle.kts').open('a') as f:
  f.write('\ntasks.withType<org.gradle.api.tasks.testing.Test>().configureEach { maxHeapSize = "2g"; systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2"); testLogging { events("started", "passed", "failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL } }\n')
 assert all(hashlib.sha256(Path(p).read_bytes()).hexdigest()==h for p,h in before.items())
 out=Path('app/app/build/origin-safety-evidence');out.mkdir(parents=True,exist_ok=True)
-(out/'SOURCE_IDENTITY.json').write_text(json.dumps({'source':expected,'mainUnchanged':True,'mainHashes':before,'originalTestHashes':originalTestHashes,'testHashes':{name:hashlib.sha256((Path('tools/origin-safety')/(name+'.kt')).read_bytes()).hexdigest() for name in tests},'scope':'R01 real migration read observation with calibrated synthetic Linux host IO; no device or paid API'},indent=2))
+(out/'SOURCE_IDENTITY.json').write_text(json.dumps({'source':expected,'mainUnchanged':True,'mainHashes':before,'originalTestHashes':originalTestHashes,'testHashes':{name:hashlib.sha256((Path('tools/origin-safety')/(name+'.kt')).read_bytes()).hexdigest() for name in tests},'scope':'R07 selected document ordinary save and cold draft; synthetic host only, no device/API'},indent=2))
 
 _cfg=Path("app/app/build.gradle.kts")
 _cfg.write_text("import java.security.MessageDigest as DraftSdkDigest\nimport java.util.Properties as DraftSdkProperties\n" + _cfg.read_text())
@@ -31,3 +32,18 @@ assert _observer.is_file()
 with Path('app/app/build.gradle.kts').open('a') as f:
     f.write('\ntasks.withType<org.gradle.api.tasks.testing.Test>().configureEach { systemProperty("r01.observerScript", ' + json.dumps(str(_observer)) + ') }\n')
 (out/'OBSERVER_IDENTITY.json').write_text(json.dumps({'path':str(_observer),'sha256':hashlib.sha256(_observer.read_bytes()).hexdigest(),'notAndroidFileObserver':True,'readOnlySyntheticDirectory':True,'noTimingOracle':True},indent=2))
+
+# Test-control identity: preserve the candidate's entire original test tree;
+# the single added frozen synthetic class is the only permitted overlay.
+assert all(hashlib.sha256(Path(p).read_bytes()).hexdigest()==h for p,h in originalTests.items())
+overlay=Path('app/app/src/test/java/com/example/chatbar/data/repository/R07DocumentOriginHostTest.kt')
+assert overlay.is_file()
+assert set(str(p) for p in Path('app/app/src/test').rglob('*') if p.is_file()) == set(originalTests) | {str(overlay)}
+(out/'TEST_TREE_IDENTITY.json').write_text(json.dumps({
+    'source':expected,
+    'productionTree':subprocess.check_output(['git','rev-parse',expected+':app/app/src/main'],text=True).strip(),
+    'originalTestTree':subprocess.check_output(['git','rev-parse',expected+':app/app/src/test'],text=True).strip(),
+    'originalTestFiles':originalTests,'allOriginalTestsUnchanged':True,
+    'onlyAddedTest':str(overlay),'addedTestSHA256':hashlib.sha256(overlay.read_bytes()).hexdigest(),
+    'qualification':'Production is exact fixed source; original test tree is exact plus this explicit synthetic test overlay. No assertion that the added test was in the product commit.'
+},indent=2))

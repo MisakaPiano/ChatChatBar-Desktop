@@ -1,7 +1,7 @@
-name: R07 Character actual Save and durable draft candidate
+name: R07 document selected-row directed comparison
 on:
   push:
-    branches: [validation/android-raw-origin-safety-20261210]
+    branches: [validation/r07-document-origin9-20261212]
 permissions:
   contents: read
 jobs:
@@ -13,10 +13,14 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - label: r07-character-v6-raw-lifecycle32
+          - label: r07-document9-old481
             source: 48167a488c2cf093d12ff516db0adca348a6bb95
             prepare: prepare-r01-host.py
-            filters: --tests com.example.chatbar.data.repository.R07CharacterSaveEntryHostTest --tests com.example.chatbar.data.repository.R07CharacterRawLifecycleHostTest --tests com.example.chatbar.domain.draft.R07DraftSourceOwnershipTest --tests com.example.chatbar.data.repository.R07WorldBookRawLifecycleHostTest.rawDraftSurvivesFreshRepositoriesAndRestoredSave --tests com.example.chatbar.data.repository.R07WorldBookRawLifecycleHostTest.deletedOriginalBeforeFirstDraftCanRestoreAsNewWithoutLosingRawData
+            filters: --tests com.example.chatbar.data.repository.R07DocumentOriginHostTest
+          - label: r07-document9-new33d707
+            source: 33d707e592188c03514ae34b484f42b769cc9a2f
+            prepare: prepare-r01-host.py
+            filters: --tests com.example.chatbar.data.repository.R07DocumentOriginHostTest
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
