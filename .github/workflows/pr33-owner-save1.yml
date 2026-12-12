@@ -1,0 +1,49 @@
+name: PR33 old-source version-read and independent save single counter
+on:
+  push:
+    branches: [validation/pr33-owner-save1-old28-20261213]
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CHATBAR_SUPABASE_URL: https://synthetic.invalid
+      CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key
+    steps:
+      - uses: actions/checkout@v4
+      - name: Freeze one synthetic counter and select unchanged production
+        run: |
+          cp -R tools/pr33-counter "$RUNNER_TEMP/pr33-counter"
+          git fetch --no-tags --depth=1 origin 28f15f8ff1235ed09bd43a72d6ddefa5b4978b83
+          git checkout --detach 28f15f8ff1235ed09bd43a72d6ddefa5b4978b83
+          mkdir -p tools/pr33-counter
+          cp "$RUNNER_TEMP/pr33-counter/"* tools/pr33-counter/
+          python3 tools/pr33-counter/prepare-host-counter.py 28f15f8ff1235ed09bd43a72d6ddefa5b4978b83
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Run only the single old counter, preserve the actual failure
+        run: |
+          export PR33_SDK_MAPPING="$RUNNER_TEMP/pr33-sdk-mapping.properties"
+          python3 tools/pr33-counter/prefetch-pinned-sdks.py
+          chmod +x app/gradlew
+          python3 tools/pr33-counter/run-host-counter.py
+      - name: Preserve production identity on every outcome
+        if: always()
+        run: |
+          mkdir -p app/app/build/origin-safety-evidence
+          git rev-parse HEAD > app/app/build/origin-safety-evidence/source-sha.txt
+          git diff -- app/app/src/main > app/app/build/origin-safety-evidence/main-source-diff.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr33-old28-owner-save1-original
+          path: app/app/build/origin-safety-evidence/
