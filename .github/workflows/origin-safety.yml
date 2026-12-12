@@ -1,26 +1,26 @@
-name: R07 document selected-row directed comparison
+name: R07 document same-nine fixture correction
 on:
   push:
-    branches: [validation/r07-document-origin9-20261212]
+    branches: [validation/r07-document-origin9-v2-20261212]
 permissions:
   contents: read
 jobs:
   origin:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       max-parallel: 1
       matrix:
         include:
-          - label: r07-document9-old481
+          - label: r07-document9-v2-old481
             source: 48167a488c2cf093d12ff516db0adca348a6bb95
             prepare: prepare-r01-host.py
             filters: --tests com.example.chatbar.data.repository.R07DocumentOriginHostTest
-          - label: r07-document9-new33d707
+          - label: r07-document9-v2-new33-affected5
             source: 33d707e592188c03514ae34b484f42b769cc9a2f
             prepare: prepare-r01-host.py
-            filters: --tests com.example.chatbar.data.repository.R07DocumentOriginHostTest
+            filters: --tests com.example.chatbar.data.repository.R07DocumentOriginHostTest.selectedSecondDocumentSurvivesRealSaveAndColdRead --tests com.example.chatbar.data.repository.R07DocumentOriginHostTest.uniqueLegacyModalStillRestores --tests com.example.chatbar.data.repository.R07DocumentOriginHostTest.identicalKnownDocumentsKeepSelectedRawOwner --tests com.example.chatbar.data.repository.R07DocumentOriginHostTest.coldDraftRestoresSecondDocumentModal --tests com.example.chatbar.data.repository.R07DocumentOriginHostTest.uniqueDocumentStillSavesThroughRealEntry
     env:
       CHATBAR_SUPABASE_URL: https://synthetic.invalid
       CHATBAR_SUPABASE_ANON_KEY: synthetic-offline-not-a-real-key

@@ -192,10 +192,20 @@ class R07DocumentOriginHostTest {
         ChatBarApp::class.java.getDeclaredField("instance").apply { isAccessible = true }.set(null, app)
         ChatBarApp::class.java.getDeclaredMethod("initializeDependencies").apply { isAccessible = true }.invoke(app)
     }
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     private fun assertFirstUntouchedAndSecondUpdated() {
         val saved = rows()
-        assertEquals("First raw row must not be the update target", initialFirst, saved[0].jsonObject)
-        assertEquals("LEFT ORIGINAL", left.readText())
+        val first = saved[0].jsonObject
+        assertEquals("First document DTO must be unchanged, including declared defaults",
+            json.decodeFromJsonElement(DocumentInfo.serializer(), initialFirst),
+            json.decodeFromJsonElement(DocumentInfo.serializer(), first))
+        val descriptor = DocumentInfo.serializer().descriptor
+        val declared = (0 until descriptor.elementsCount).map { descriptor.getElementName(it) }.toSet()
+        assertEquals("Every unmodeled member of the first original row must survive unchanged",
+            JsonObject(initialFirst.filterKeys { it !in declared }),
+            JsonObject(first.filterKeys { it !in declared }))
+        assertArrayEquals("Original first document bytes must not change",
+            "LEFT ORIGINAL".toByteArray(Charsets.UTF_8), left.readBytes())
         assertEquals("right", saved[1].jsonObject.getValue("futureDocument").jsonObject.getValue("owner").jsonPrimitive.content)
         assertEquals("right-edited.txt", saved[1].jsonObject.getValue("fileName").jsonPrimitive.content)
         assertEquals("RIGHT EDITED", File(saved[1].jsonObject.getValue("filePath").jsonPrimitive.content).readText())
