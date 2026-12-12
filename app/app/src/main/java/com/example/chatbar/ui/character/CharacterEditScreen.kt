@@ -362,7 +362,7 @@ fun CharacterEditScreen(
                 showDocumentDialog = true
             }
             CharacterOpenModalKind.EDIT_DOCUMENT -> {
-                val doc = state.documentId?.let { id -> viewModel.documentsList.firstOrNull { it.id == id } }
+                val doc = viewModel.documentForOpenModal()
                 if (doc != null) {
                     editDocument = doc
                     editDocName = state.documentName
@@ -969,17 +969,12 @@ fun CharacterEditScreen(
                 DocumentRow(
                     document = document,
                     onEdit = {
-                        editDocument = document
-                        editDocName = document.fileName
-                        editDocContent = try { java.io.File(document.filePath).readText() } catch (_: Exception) { "" }
-                        viewModel.updateOpenModalState(
-                            CharacterOpenModalState(
-                                kind = CharacterOpenModalKind.EDIT_DOCUMENT,
-                                documentId = document.id,
-                                documentName = editDocName,
-                                documentContent = editDocContent
-                            )
-                        )
+                        val content = try { java.io.File(document.filePath).readText() } catch (_: Exception) { "" }
+                        if (viewModel.openDocumentForEdit(document, content)) {
+                            editDocument = document
+                            editDocName = document.fileName
+                            editDocContent = content
+                        }
                     },
                     onDelete = { deleteDocument = document }
                 )
@@ -1099,9 +1094,7 @@ fun CharacterEditScreen(
             onNameChange = {
                 editDocName = it
                 viewModel.updateOpenModalState(
-                    CharacterOpenModalState(
-                        kind = CharacterOpenModalKind.EDIT_DOCUMENT,
-                        documentId = doc.id,
+                    checkNotNull(viewModel.openModalState).copy(
                         documentName = editDocName,
                         documentContent = editDocContent
                     )
@@ -1111,9 +1104,7 @@ fun CharacterEditScreen(
             onContentChange = {
                 editDocContent = it
                 viewModel.updateOpenModalState(
-                    CharacterOpenModalState(
-                        kind = CharacterOpenModalKind.EDIT_DOCUMENT,
-                        documentId = doc.id,
+                    checkNotNull(viewModel.openModalState).copy(
                         documentName = editDocName,
                         documentContent = editDocContent
                     )

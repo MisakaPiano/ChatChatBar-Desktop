@@ -454,6 +454,8 @@ class CharacterEditViewModel(
     private var editSource: EntityEditSource? = null
     private var editingPersonToken: String? = null
     private var editingPersonIsNew = false
+    private var editingDocumentToken: String? = null
+    private var editingDocumentOriginal: DocumentInfo? = null
     private var baseUnownedHash: String? = null
     private var currentPayloadUnownedHash: String? = null
     private var basePersonWitnesses: List<String> = emptyList()
@@ -1096,8 +1098,49 @@ class CharacterEditViewModel(
         editingPersonToken = index?.let(characterRows::tokenAt)
     }
 
+    private fun bindDocumentModal(state: CharacterOpenModalState?) {
+        editingDocumentToken = null
+        editingDocumentOriginal = null
+        if (state?.kind != CharacterOpenModalKind.EDIT_DOCUMENT) return
+        val index = if (state.documentSelectionTracked || state.documentRowIndex != null) {
+            state.documentRowIndex?.takeIf { it in documentsList.indices && documentsList[it].id == state.documentId }
+        } else {
+            // Old drafts have no row position. Only a unique row is recoverable by ID.
+            documentsList.indices.filter { documentsList[it].id == state.documentId }.singleOrNull()
+        }
+        editingDocumentToken = index?.let(documentRows::tokenAt)
+        editingDocumentOriginal = index?.let(documentsList::get)
+        if (index == null) _indexingStatus.value = "编辑的参考文档无法唯一定位，请重新选择后保存"
+    }
+
+    /** Screen supplies the actual clicked row, not a possibly repeated ID. */
+    fun openDocumentForEdit(document: DocumentInfo, content: String): Boolean {
+        val index = documentsList.indices.filter { documentsList[it] === document }.singleOrNull()
+        if (index == null) {
+            _indexingStatus.value = "参考文档已变化，请重新选择后编辑"
+            return false
+        }
+        val state = CharacterOpenModalState(
+            kind = CharacterOpenModalKind.EDIT_DOCUMENT, documentId = document.id,
+            documentName = document.fileName, documentContent = content,
+            documentRowIndex = index, documentSelectionTracked = true
+        )
+        bindDocumentModal(state)
+        originalDocumentModal = state
+        openModalState = state
+        scheduleDraftSave()
+        return true
+    }
+
+    fun documentForOpenModal(): DocumentInfo? =
+        if (openModalState?.kind != CharacterOpenModalKind.EDIT_DOCUMENT) null
+        else editingDocumentToken?.let(documentRows::indexOfToken)?.let(documentsList::getOrNull)
+
     private fun modalForDraft(): CharacterOpenModalState? = openModalState?.let { state ->
-        if (state.kind != CharacterOpenModalKind.CHARACTER) state
+        if (state.kind == CharacterOpenModalKind.EDIT_DOCUMENT) {
+            state.copy(documentRowIndex = editingDocumentToken?.let(documentRows::indexOfToken)?.takeIf { it >= 0 },
+                documentSelectionTracked = true)
+        } else if (state.kind != CharacterOpenModalKind.CHARACTER) state
         else {
             val visible = persistedPersonPositions()
             val row = editingPersonToken?.let(characterRows::indexOfToken)
@@ -1107,11 +1150,11 @@ class CharacterEditViewModel(
     }
 
     fun updateOpenModalState(state: CharacterOpenModalState?) {
-        if (openModalState == null || state == null || state.kind != openModalState?.kind) bindPersonModal(state)
-        if (state?.kind != CharacterOpenModalKind.EDIT_DOCUMENT) {
-            originalDocumentModal = null
-        } else if (openModalState?.documentId != state.documentId) {
-            originalDocumentModal = state
+        val startingModal = openModalState == null || state == null || state.kind != openModalState?.kind
+        if (startingModal) {
+            bindPersonModal(state)
+            bindDocumentModal(state)
+            originalDocumentModal = state?.takeIf { it.kind == CharacterOpenModalKind.EDIT_DOCUMENT }
         }
         openModalState = state
         scheduleDraftSave()
@@ -1249,6 +1292,7 @@ class CharacterEditViewModel(
         }
         openModalState = state
         bindPersonModal(state)
+        bindDocumentModal(state)
         originalDocumentModal = null
         restoredOpenModalState = modalForDraft()
     }
@@ -2899,17 +2943,34 @@ class CharacterEditViewModel(
     }
 
     fun updateDocument(doc: DocumentInfo, newName: String, newContent: String, onSuccess: () -> Unit = {}) {
+        val inDocumentModal = openModalState?.kind == CharacterOpenModalKind.EDIT_DOCUMENT
+        val token = if (inDocumentModal) editingDocumentToken else {
+            documentsList.indices.filter { documentsList[it] === doc }.singleOrNull()?.let(documentRows::tokenAt)
+        }
+        val original = if (inDocumentModal) editingDocumentOriginal else doc
         writeCharacterDocument(onSuccess) {
+            fun selectedIndex(): Int {
+                val index = token?.let(documentRows::indexOfToken) ?: -1
+                check(index in documentsList.indices && original != null &&
+                    doc.withoutIndexState() == original.withoutIndexState() &&
+                    documentsList[index].withoutIndexState() == original.withoutIndexState()) {
+                    "参考文档已变化或无法唯一定位，请重新选择后保存"
+                }
+                return index
+            }
+            val previous = documentsList[selectedIndex()]
             val effectiveName = newName.ifBlank { doc.fileName }
-            val previous = documentsList.firstOrNull { it.id == doc.id } ?: error("参考文档已移除")
             val newPath = draftAssetService.writeDocumentToDraft(draftSessionId, effectiveName, newContent)
+            // The IO suspension can outlive a row removal/replacement. Never retarget its ID.
+            val index = try { selectedIndex() } catch (error: Exception) {
+                removedDraftDocuments += newPath
+                throw error
+            }
             if (!draftAssetService.isDraftAsset(previous.filePath)) {
                 pendingDeletedAssets += previous.filePath
                 pendingDeletedDocumentIds += previous.id
             }
-            val index = documentsList.indexOfFirst { it.id == previous.id }
-            if (index >= 0) {
-                documentsList[index] = previous.copy(
+            documentsList[index] = documentsList[index].copy(
                     fileName = effectiveName,
                     filePath = newPath,
                     fileType = effectiveName.substringAfterLast('.', previous.fileType),
@@ -2917,8 +2978,7 @@ class CharacterEditViewModel(
                     ragChunkCount = 0,
                     ragIndexedAt = null,
                     ragError = null
-                )
-            }
+            )
             markRagIndexDirty("文档已编辑，保存角色卡后将重建 RAG 索引")
         }
     }
@@ -3207,14 +3267,19 @@ class CharacterEditViewModel(
     }
 
     fun deleteDocument(doc: DocumentInfo) {
+        val token = documentsList.indices.filter { documentsList[it] === doc }.singleOrNull()?.let(documentRows::tokenAt)
         writeCharacterDocument(onSuccess = {}) {
+            val index = token?.let(documentRows::indexOfToken) ?: -1
+            check(index in documentsList.indices && documentsList[index].withoutIndexState() == doc.withoutIndexState()) {
+                "参考文档已变化或无法唯一定位，请重新选择后删除"
+            }
             if (!draftAssetService.isDraftAsset(doc.filePath)) {
                 pendingDeletedAssets += doc.filePath
                 pendingDeletedDocumentIds += doc.id
             } else {
                 removedDraftDocuments += doc.filePath
             }
-            documentsList.remove(doc)
+            documentsList.removeAt(index)
             markRagIndexDirty("文档已删除，保存角色卡后将重建 RAG 索引")
         }
     }
