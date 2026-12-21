@@ -1,0 +1,100 @@
+name: Verify PR9 existing schema-nine fixture on exact base
+on:
+  push:
+    branches: [codex/desktop-fish-pr9-ci-base-20261210]
+    paths:
+      - .github/workflows/desktop-fish-pr9-card-fixture.yml
+      - app/sharedCore/src/test/kotlin/com/example/chatbar/domain/card/SharedCardContractTest.kt
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fixed-base-fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Bind unchanged product and explicit legacy fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          control=$(git rev-parse HEAD)
+          evidence="$RUNNER_TEMP/pr9-card-fixture"
+          mkdir "$evidence"
+          printf 'CONTROL_HEAD=%s\nFIXTURE_EVIDENCE=%s\n' "$control" "$evidence" >> "$GITHUB_ENV"
+          git checkout --detach f74905aa188f8a6971a5790428c69141c688a937
+          python3 - <<'PY'
+          import json, os, pathlib, subprocess
+          base='f74905aa188f8a6971a5790428c69141c688a937'
+          control=os.environ['GITHUB_SHA']
+          model='app/sharedCore/src/main/kotlin/com/example/chatbar/domain/card/CardTransferModels.kt'
+          test='app/sharedCore/src/test/kotlin/com/example/chatbar/domain/card/SharedCardContractTest.kt'
+          run=lambda *a: subprocess.check_output(['git',*a],text=True).strip()
+          assert run('rev-parse','HEAD')==base
+          assert run('rev-parse',base+':'+model)==run('rev-parse',control+':'+model)
+          original=subprocess.check_output(['git','show',base+':'+test])
+          fixed=subprocess.check_output(['git','show',control+':'+test])
+          expected=original.replace(b'val packageData = CharacterCardPackage(\n            exportedAt = 42L,', b'val packageData = CharacterCardPackage(\n            schemaVersion = 9,\n            exportedAt = 42L,',1)
+          assert fixed==expected and fixed!=original
+          evidence=pathlib.Path(os.environ['RUNNER_TEMP'])/'pr9-card-fixture'
+          (evidence/'identity.json').write_text(json.dumps(dict(base=base,control=control,productBlob=run('rev-parse',base+':'+model),originalTestBlob=run('rev-parse',base+':'+test),fixedTestBlob=run('rev-parse',control+':'+test)),indent=2),encoding='utf-8')
+          PY
+      - name: Reproduce original seven-case test failure on fixed base
+        shell: bash
+        working-directory: app
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          set +e
+          ./gradlew :sharedCore:test --tests 'com.example.chatbar.domain.card.SharedCardContractTest' --no-daemon --stacktrace > "$FIXTURE_EVIDENCE/original.log" 2>&1
+          result=$?
+          set -e
+          printf '%s\n' "$result" > "$FIXTURE_EVIDENCE/original-exit.txt"
+          cp sharedCore/build/test-results/test/TEST-com.example.chatbar.domain.card.SharedCardContractTest.xml "$FIXTURE_EVIDENCE/original.xml"
+          python3 - <<'PY'
+          import os,pathlib,xml.etree.ElementTree as E,json
+          root=pathlib.Path(os.environ['FIXTURE_EVIDENCE']); x=E.parse(root/'original.xml').getroot()
+          assert (root/'original-exit.txt').read_text().strip()!='0'
+          assert {k:int(x.get(k,0)) for k in ['tests','failures','errors','skipped']}==dict(tests=7,failures=1,errors=0,skipped=0)
+          failures=[c for c in x.findall('testcase') if c.find('failure') is not None]
+          assert len(failures)==1 and failures[0].get('name')=='character schema nine round trips current fields and embedded default format'
+          failure=failures[0].find('failure')
+          assert failure.get('type')=='java.lang.AssertionError' and 'expected:<9> but was:<11>' in failure.get('message','')
+          print(json.dumps(dict(originalBase='f74905aa188f8a6971a5790428c69141c688a937',tests=7,targetFailures=1)))
+          PY
+      - name: Apply only the explicit schema-nine fixture and verify all seven tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          test='app/sharedCore/src/test/kotlin/com/example/chatbar/domain/card/SharedCardContractTest.kt'
+          git show "$CONTROL_HEAD:$test" > "$test"
+          git diff --exit-code f74905aa188f8a6971a5790428c69141c688a937 -- app/sharedCore/src/main app/desktopApp/src/main
+          git diff -- "$test" > "$FIXTURE_EVIDENCE/fixture-only.diff"
+          cd app
+          ./gradlew :sharedCore:test --tests 'com.example.chatbar.domain.card.SharedCardContractTest' --no-daemon --stacktrace > "$FIXTURE_EVIDENCE/fixed.log" 2>&1
+          cp sharedCore/build/test-results/test/TEST-com.example.chatbar.domain.card.SharedCardContractTest.xml "$FIXTURE_EVIDENCE/fixed.xml"
+          python3 - <<'PY'
+          import os,pathlib,xml.etree.ElementTree as E,json
+          root=pathlib.Path(os.environ['FIXTURE_EVIDENCE']); x=E.parse(root/'fixed.xml').getroot()
+          assert {k:int(x.get(k,0)) for k in ['tests','failures','errors','skipped']}==dict(tests=7,failures=0,errors=0,skipped=0)
+          old=E.parse(root/'original.xml').getroot()
+          assert sorted(c.get('name') for c in old.findall('testcase'))==sorted(c.get('name') for c in x.findall('testcase'))
+          print(json.dumps(dict(unchangedProduct='f74905aa188f8a6971a5790428c69141c688a937',sameSevenMethods=True,fixedPass=7)))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr9-fixed-base-schema-nine-fixture
+          path: ${{ runner.temp }}/pr9-card-fixture/
+          if-no-files-found: error

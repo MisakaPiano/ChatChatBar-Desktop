@@ -58,6 +58,8 @@ internal class DesktopChatVoiceRuntime(
         guarded { playback.seekTo(voiceId, positionMs) }
     } }
 
+    fun selectedFishModelId(): String = settings.currentAppSettings.fishAudioTtsModelId
+
     fun effectiveAudiobook(session: ChatSession): Boolean = VoiceGenerationPolicy.audiobookEnabled(session, settings.currentAppSettings)
     fun dismissNotice(expected: String) { mutableNotice.compareAndSet(expected, null) }
     suspend fun playbackSourceTitle(sessionId: String?): String = sessionId?.let { chats.getSession(it)?.title } ?: "语音播放"
@@ -78,7 +80,14 @@ internal class DesktopChatVoiceRuntime(
     suspend fun generate(expected: ChatMessage, narrator: String?, segment: Int? = null,
         auxiliaryAuthorized: Boolean = false, replace: GeneratedVoiceMessage? = null,
         editedTaggedText: String? = null, additional: GeneratedVoiceMessage? = null,
-        originGeneration: Long = playbackIntent()): String? = guarded {
+        originGeneration: Long = playbackIntent()): String? =
+        generate(expected, narrator, segment, auxiliaryAuthorized, replace, editedTaggedText,
+            additional, originGeneration, authorizedFishModelId = null)
+
+    suspend fun generate(expected: ChatMessage, narrator: String?, segment: Int? = null,
+        auxiliaryAuthorized: Boolean = false, replace: GeneratedVoiceMessage? = null,
+        editedTaggedText: String? = null, additional: GeneratedVoiceMessage? = null,
+        originGeneration: Long = playbackIntent(), authorizedFishModelId: String?): String? = guarded {
         foregroundDrain?.join()
         gate.withNormalOperation { mutation.withLock {
             check(!closed && !sourceBusy(expected.sessionId, expected.id)) { "当前消息正在修改，请稍后操作" }
@@ -86,16 +95,17 @@ internal class DesktopChatVoiceRuntime(
             check(current == expected) { "消息已变化；请重新打开语音操作" }
             val session = chats.getSession(current.sessionId) ?: error("会话已不存在")
             val configured = settings.getAppSettings()
+            check(authorizedFishModelId == null || configured.fishAudioTtsModelId == authorizedFishModelId) { "Fish 模型已变化；请重新打开并确认语音操作" }
             val needsAuxiliary = !VoiceGenerationPolicy.audiobookEnabled(session, configured) || !session.voiceLanguage.isNullOrBlank()
             check(replace != null || !needsAuxiliary || auxiliaryAuthorized) { "翻译或标签需要明确授权所选辅助模型" }
             if (replace != null) {
                 check(repository.get(replace.id) == replace && replace.messageId == current.id && replace.sessionId == current.sessionId)
-                coordinator.regenerate(replace.id, checkNotNull(editedTaggedText), originGeneration)
+                coordinator.regenerate(replace.id, checkNotNull(editedTaggedText), originGeneration, authorizedFishModelId)
             } else if (additional != null) {
                 check(repository.get(additional.id) == additional && additional.messageId == current.id && additional.sessionId == current.sessionId)
-                coordinator.generateAdditional(current.sessionId, current.id, additional.anchorId, narrator, originGeneration)
-            } else if (segment == null) coordinator.generateWhole(current.sessionId, current.id, narrator, originGeneration)
-            else coordinator.generateSingle(current.sessionId, current.id, segment, narrator, originGeneration)
+                coordinator.generateAdditional(current.sessionId, current.id, additional.anchorId, narrator, originGeneration, authorizedFishModelId)
+            } else if (segment == null) coordinator.generateWhole(current.sessionId, current.id, narrator, originGeneration, authorizedFishModelId)
+            else coordinator.generateSingle(current.sessionId, current.id, segment, narrator, originGeneration, authorizedFishModelId)
         } }
     }
 

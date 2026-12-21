@@ -101,7 +101,7 @@ internal data class DesktopSettingsDraft(
     val excludeAssistantStatusFromHistory: Boolean = true,
     val hasSavedFallbackCredential: Boolean = false,
     val fallbackCredentialEdit: DesktopCredentialEdit = DesktopCredentialEdit.Unchanged,
-    val fishAudioTtsModelId: String = com.example.chatbar.domain.voice.FishAudioTtsModels.S2_1_PRO_FREE,
+    val fishAudioTtsModelId: String = com.example.chatbar.domain.voice.FishAudioTtsModels.S3_PRO_FREE,
     val voiceTagModelId: String? = null,
     val audiobookModeEnabled: Boolean = false,
     val playerName: String = "",

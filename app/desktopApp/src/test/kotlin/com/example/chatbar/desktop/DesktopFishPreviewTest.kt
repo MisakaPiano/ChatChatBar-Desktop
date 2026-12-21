@@ -78,8 +78,9 @@ class DesktopFishPreviewTest {
                 session.generate("fixture-voice", "初回テストです。")
                 await { session.state.value.playing }
                 val req = server.takeRequest(1, TimeUnit.SECONDS)!!
-                assertEquals("/v1/tts", req.path); assertEquals("s2.1-pro-free", req.getHeader("model"))
+                assertEquals("/v1/tts", req.path); assertEquals("s3-pro-free", req.getHeader("model"))
                 val body = req.body.readUtf8()
+                assertTrue(body.contains("\"latency\":\"normal\""))
                 assertTrue(body.contains("\"reference_id\":\"fixture-voice\"")); assertTrue(body.contains("\"format\":\"mp3\""))
                 session.stop(); await { !session.state.value.playing && !session.state.value.busy }
                 session.generate("fixture-voice", "別のテキストです。")
@@ -92,8 +93,8 @@ class DesktopFishPreviewTest {
     }
 
     @Test fun `blank oversized paid and stale models do not send any HTTP`() = runBlocking {
-        for ((model, text) in listOf("s2.1-pro-free" to " ", "s2.1-pro-free" to "a".repeat(121),
-            "s2.1-pro" to "hello", "unknown" to "hello")) {
+        for ((model, text) in listOf("s3-pro-free" to " ", "s3-pro-free" to "a".repeat(121),
+            "s2.1-pro" to "hello", "unknown" to "hello", "s2.1-pro-free" to "hello", "" to "hello")) {
             MockWebServer().use { server ->
                 server.start()
                 val runtime = DesktopFishPreviewRuntime(transport(server), PreviewOutputFake(), model = { model })
@@ -103,6 +104,21 @@ class DesktopFishPreviewTest {
                 runtime.closeAndDrain()
                 assertEquals(0, server.requestCount)
             }
+        }
+    }
+
+    @Test fun `missing preview credential never sends free or paid fallback request`() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val credentials = DesktopFishAudioCredentials(InMemoryDesktopSecretStore())
+            val runtime = DesktopFishPreviewRuntime(DesktopFishPreviewTransport(credentials,
+                OkHttpClient(), server.url("/").toString()), PreviewOutputFake())
+            try {
+                val session = runtime.openSession()
+                session.generate("synthetic", "hello")
+                await { session.state.value.message != null }
+                assertEquals(0, server.requestCount)
+            } finally { runtime.closeAndDrain() }
         }
     }
 
@@ -116,7 +132,7 @@ class DesktopFishPreviewTest {
             val store = DesktopFishPreviewStore(dir)
             val t = transport(server)
             try {
-                val error = assertFailsWith<IllegalStateException> { t.generate("voice", "test", "s2.1-pro-free", store) }
+                val error = assertFailsWith<IllegalStateException> { t.generate("voice", "test", "s3-pro-free", store) }
                 assertFalse(error.toString().contains("private synthetic"))
                 assertEquals(1, server.requestCount)
                 assertEquals(0L, Files.list(dir).use { it.count() })
