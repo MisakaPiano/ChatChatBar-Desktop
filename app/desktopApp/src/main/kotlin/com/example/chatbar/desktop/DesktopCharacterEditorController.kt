@@ -1105,17 +1105,31 @@ internal class DesktopCharacterEditorController(
     internal fun draftAssetSessionPath(reference: String): Path? = resources.sessionPath(reference)
 
     suspend fun saveAsNew() {
-        if (_state.value.problem == CharacterEditorProblem.SAVE_COMMITTED_WARNING) return
+        if (_state.value.busy || _state.value.problem == CharacterEditorProblem.SAVE_COMMITTED_WARNING) return
         flushDraft()
         val before = _state.value
         val card = before.card ?: return
+        if (before.busy || before.problem == CharacterEditorProblem.SAVE_COMMITTED_WARNING) return
+
+        // Reads may suspend. Feedback belongs only to the form that requested the copy.
         val existingNew = try { drafts.getForTarget(EditorDraftType.CHARACTER_CARD, null) }
-        catch (error: Throwable) { report(CharacterEditorProblem.DRAFT_FAILED, error); return }
-        if (existingNew != null && existingNew.draftSessionId != before.draftSessionId) {
-            _state.value = before.copy(problem = CharacterEditorProblem.NEW_DRAFT_EXISTS)
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) {
+            _state.compareAndSet(before, before.copy(problem = CharacterEditorProblem.DRAFT_FAILED, detail = failure.message))
             return
         }
-        val existingNames = characters.getAll().map { it.name }
+        if (_state.value != before) return
+        if (existingNew != null && existingNew.draftSessionId != before.draftSessionId) {
+            _state.compareAndSet(before, before.copy(problem = CharacterEditorProblem.NEW_DRAFT_EXISTS))
+            return
+        }
+        val existingNames = try { characters.getAll().map { it.name } }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) {
+            // Keep the source conflict visible: it owns the editor's copy/retry action.
+            _state.compareAndSet(before, before.copy(saveAsNewFailed = true, detail = failure.message))
+            return
+        }
         try {
             dataGate.withNormalOperation {
                 synchronized(resourceMutationLock) {
