@@ -1,5 +1,6 @@
 package com.example.chatbar.desktop
 
+import com.example.chatbar.data.local.JsonFileStorage
 import com.example.chatbar.data.local.entity.MessageRole
 import com.example.chatbar.data.local.entity.ChatMessage
 import com.example.chatbar.data.repository.ChatRepository
@@ -44,8 +45,11 @@ internal class DesktopChatBodySearch(private val chats: ChatRepository) {
     suspend fun search(rawQuery: String, sessionId: String?): DesktopChatBodySearchResult = withContext(Dispatchers.IO) {
         val query = rawQuery.trim()
         require(query.isNotEmpty()) { "请输入正文关键字" }
-        val sessions = if (sessionId == null) chats.getSessionsReadOnlyStrict()
-            else listOf(requireNotNull(chats.getSession(sessionId)) { "会话已不存在" })
+        val sessions = if (sessionId == null) chats.getSessionsReadOnlyStrict() else {
+            val read = chats.readSessionDurable(sessionId)
+            require(read is JsonFileStorage.EntityReadResult.Valid && read.value.id == sessionId)
+            listOf(read.value)
+        }
         val newest = compareBy<DesktopChatBodyHit> { it.createdAt }.thenBy { it.orderKey }
             .thenBy { it.sessionId }.thenBy { it.messageId }
         val retained = PriorityQueue(newest)

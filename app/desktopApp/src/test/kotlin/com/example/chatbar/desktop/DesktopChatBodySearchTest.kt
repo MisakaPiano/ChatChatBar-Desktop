@@ -99,6 +99,31 @@ class DesktopChatBodySearchTest {
         }
     }
 
+    @Test fun `selected body search rejects a valid foreign session in the selected file`() = runBlocking {
+        fixture { app ->
+            save(app, "foreign", "other", "only foreign needle")
+            val c = app.primaryChatController
+            c.refresh(); c.selectSession("s")
+            c.editComposer("keep draft"); c.persistComposer(); c.flushComposerForSnapshot()
+            val other = assertNotNull(app.chatRepository.getSession("other"))
+            app.jsonFileStorage.saveEntity("chat_sessions", "s", other, ChatSession.serializer())
+            val files = app.appDataRoot.resolve("entities/chat_sessions")
+            assertTrue(Files.readAllBytes(files.resolve("s.json")).contentEquals(Files.readAllBytes(files.resolve("other.json"))))
+            val before = bytes(app.appDataRoot)
+            val search = c.savedBodySearch
+            search.open("s"); search.editQuery("foreign needle"); search.submit()
+            withTimeout(5_000) { while (search.state.value.searching) delay(10) }
+            val state = search.state.value
+            assertNull(state.result, "WRONG_SESSION_HITS=${state.result?.hits?.map { it.sessionId }}")
+            assertNotNull(state.error)
+            assertEquals("s", c.state.value.selectedSession?.id)
+            assertNull(c.state.value.messageRevealRequest)
+            assertEquals("keep draft", c.state.value.composerDraft)
+            assertEquals("keep draft", app.chatRepository.getSessionDraft("s"))
+            assertEquals(before, bytes(app.appDataRoot))
+        }
+    }
+
     @Test fun `global search never claims completeness when a session metadata file is corrupt`() = runBlocking {
         fixture { app ->
             save(app, "ok", "other", "needle healthy")
