@@ -106,6 +106,11 @@ class SettingsRepository(
         }
     }
 
+    /** Strict read-only projection; a missing setting must not materialize a default during search. */
+    suspend fun readExistingPlayerSetting(): PlayerSetting? = withDataAccess {
+        storage.loadSingleton(PLAYER_SETTING_TYPE, PlayerSetting.serializer())
+    }
+
     suspend fun getPlayerSetting(): PlayerSetting = withDataAccess { getPlayerSettingLocked() }
 
     private suspend fun getPlayerSettingLocked(): PlayerSetting {
