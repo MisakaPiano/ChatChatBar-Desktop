@@ -121,6 +121,7 @@ class DesktopChatVoiceRuntimeTest {
         gate: com.example.chatbar.data.operation.AppDataOperationGate = com.example.chatbar.data.operation.NoOpAppDataOperationGate,
         outputFactory: (PreviewOutputFake) -> DesktopAudioOutput = { it },
         uiPreferences: kotlinx.coroutines.flow.StateFlow<DesktopChatUiPreferences>? = null,
+        today: () -> LocalDate = { LocalDate.of(2026, 10, 19) },
     ) : AutoCloseable {
         val root = Files.createTempDirectory("s5-chat-")
         val storage = JsonFileStorage(root, gate); val chats = ChatRepository(storage)
@@ -136,7 +137,7 @@ class DesktopChatVoiceRuntimeTest {
             override fun pickOpenFile(type: DesktopFileType): Path? = null
             override fun pickSaveFile(type: DesktopFileType, suggestedName: String): Path = target
         }
-        val transport = DesktopFishVoiceTransport(credentials, audio, OkHttpClient(), server.url("/").toString().trimEnd('/'), { LocalDate.of(2026,10,19) })
+        val transport = DesktopFishVoiceTransport(credentials, audio, OkHttpClient(), server.url("/").toString().trimEnd('/'), today)
         val runtime = DesktopChatVoiceRuntime(chats, characters, settings, models, repo, audio, credentials, outputFactory(output),
             picker = picker, gate = gate, transportOverride = transport, uiPreferences = uiPreferences,
             textGateway = FishVoiceTextGateway { _, _, _, _ -> error("Unapproved auxiliary request") })

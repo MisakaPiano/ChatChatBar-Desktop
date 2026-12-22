@@ -39,11 +39,12 @@ internal fun DesktopFishGlobalSettings(state: DesktopModelSettingsState, control
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         StatusText("Fish Audio")
         if (LocalDesktopApiAccounts.current == null) controller.fishCredentials?.let { DesktopFishCredentialPanel(it) }
-        SearchableChoice("Fish TTS 模型", FishAudioTtsModels.supported, draft.fishAudioTtsModelId, { it }) {
+        SearchableChoice("Fish TTS 模型", FishAudioTtsModels.supported, draft.fishAudioTtsModelId, { DesktopFishModelPolicy.label(it) }) {
             value -> controller.editSettings { it.copy(fishAudioTtsModelId = value) }
         }
-        if (draft.fishAudioTtsModelId !in FishAudioTtsModels.supported)
-            StatusText("不可用的 Fish 模型 · ${draft.fishAudioTtsModelId}", DesktopBootstrapColors.warning)
+        StatusText(DesktopFishModelPolicy.notice(draft.fishAudioTtsModelId),
+            if (draft.fishAudioTtsModelId == FishAudioTtsModels.S3_PRO_FREE) DesktopBootstrapColors.mutedForeground
+            else DesktopBootstrapColors.warning)
         val ids = listOf<String?>(null) + state.availableAuxiliaryTextModels.map { it.id } +
             listOfNotNull(draft.voiceTagModelId?.takeIf { id -> state.availableAuxiliaryTextModels.none { it.id == id } })
         SearchableChoice("语音翻译 / 标签模型", ids, draft.voiceTagModelId, { id ->

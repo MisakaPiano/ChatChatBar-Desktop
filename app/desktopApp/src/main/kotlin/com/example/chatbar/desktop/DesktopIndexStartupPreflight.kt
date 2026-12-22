@@ -53,7 +53,9 @@ internal class DesktopIndexStartupPreflight(
     private val onStep: suspend (DesktopIndexPreflightStep) -> Unit = {},
     private val attributes: (Path) -> BasicFileAttributes = { Files.readAttributes(it, BasicFileAttributes::class.java, NOFOLLOW_LINKS) },
     private val directory: (Path) -> DirectoryStream<Path> = { Files.newDirectoryStream(it) },
-    private val identity: (Path, Boolean) -> Any? = ::readWindowsIdentity,
+    private val identity: (Path, Boolean) -> Any? = { path, directory ->
+        readWindowsIdentity(path, directory, extendedPaths = true)
+    },
 ) {
     suspend fun inspect(): DesktopIndexPreflightResult = withContext(Dispatchers.IO) { Probe().run() }
 
@@ -171,7 +173,7 @@ internal class DesktopIndexStartupPreflight(
         private fun validate(path: Path, a: BasicFileAttributes, mustBeDirectory: Boolean) {
             if (a.isSymbolicLink || a.isOther ||
                 (mustBeDirectory && !a.isDirectory) || (!a.isDirectory && !a.isRegularFile)) refuse(DesktopIndexPreflightCode.UNSAFE_PATH)
-            val native = Kernel32.INSTANCE.GetFileAttributes(path.toString())
+            val native = Kernel32.INSTANCE.GetFileAttributes(DesktopArchiveFiles.nativePath(path))
             if (native == -1) refuse(DesktopIndexPreflightCode.READ_ERROR)
             if (native and 0x400 != 0 || (native and 0x10 != 0) != a.isDirectory) refuse(DesktopIndexPreflightCode.UNSAFE_PATH)
         }

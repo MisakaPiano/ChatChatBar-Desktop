@@ -178,7 +178,7 @@ internal class DesktopIndexCommitJournal(private val root: Path,
         safe(path, directory = false)
         check(Files.size(path) <= max)
         if (System.getProperty("os.name").startsWith("Windows")) {
-            val evidence = DesktopDocumentIndexReadEvidence({})
+            val evidence = DesktopDocumentIndexReadEvidence({}, extendedPaths = true)
             val stamp = evidence.observe(path, directory = false)
             check(stamp.size <= max)
             val output = java.io.ByteArrayOutputStream(stamp.size.toInt())

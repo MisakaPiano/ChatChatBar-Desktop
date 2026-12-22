@@ -24,7 +24,7 @@ class AppSettingsSerializationTest {
         assertFalse(decoded.allowCleartextModelApi)
         assertFalse(decoded.automaticFormatCheckEnabled)
         assertEquals(null, decoded.formatRepairModelId)
-        assertEquals("s2.1-pro-free", decoded.fishAudioTtsModelId)
+        assertEquals("s3-pro-free", decoded.fishAudioTtsModelId)
         assertEquals(null, decoded.voiceTagModelId)
         assertFalse(decoded.audiobookModeEnabled)
         assertEquals(DEFAULT_CHAT_BACKGROUND_IMAGE_OPACITY, decoded.chatBackgroundImageOpacity)
@@ -43,6 +43,17 @@ class AppSettingsSerializationTest {
         val decoded = Json.decodeFromString(AppSettings.serializer(), encoded)
 
         assertEquals(NovelAiImageModel.V5_FULL, decoded.novelAiImageModel)
+    }
+
+    @Test
+    fun explicitLegacyFishChoicesAreNotSilentlyRewritten() {
+        for (model in listOf("s1", "s2.1-pro-free", "s3-pro", "unknown-model", "")) {
+            val raw = """{"fishAudioTtsModelId":"$model"}"""
+            val decoded = Json.decodeFromString(AppSettings.serializer(), raw)
+            assertEquals(model, decoded.fishAudioTtsModelId)
+            assertEquals(model, Json.decodeFromString(AppSettings.serializer(),
+                Json.encodeToString(AppSettings.serializer(), decoded)).fishAudioTtsModelId)
+        }
     }
 
     @Test

@@ -286,6 +286,8 @@ internal class DesktopPrimaryChatController(
     private val sessionSaveGeneration = AtomicLong()
     private var pendingSessionSettingsLeave: (suspend () -> Unit)? = null
     private var sessionSettingsLeavesInProgress = 0
+    val savedBodySearch = DesktopChatSearchController(DesktopChatBodySearch(chats))
+    val sessionTextSearch = DesktopSessionTextSearchController(DesktopSessionMetadataSearch(chats, characters, settings))
     private val searchGeneration = AtomicLong()
     private val composerLock = Any()
     private var pendingComposerClear: DesktopDraftRevision? = null
@@ -599,6 +601,36 @@ internal class DesktopPrimaryChatController(
     suspend fun loadLatestMessageWindow(sessionId: String): String? = replaceReadingWindow(sessionId, first = false)
 
     /** Navigate within the bounded reading window without replacing the composer or loading all history. */
+    suspend fun openSavedBodySearchResult(request: DesktopChatSearchNavigation): Boolean {
+        val generation = sessionSaveGeneration.get()
+        var found = false
+        guarded {
+            if (!request.isCurrent() || state.value.sessionSettingsSaving) return@guarded
+            draftLock.withLock {
+                stateLock.withLock selection@ {
+                    val id = request.targetSessionId
+                    if (!request.isCurrent() || generation != sessionSaveGeneration.get()) return@selection
+                    if (state.value.selectedSession?.id != id &&
+                        (state.value.sessionSettingsDirty || searchHasMemoryEditor())) return@selection
+                    val characterItems = characters.getAll().map { DesktopPrimaryChoice(it.id, it.name) }
+                    val sessions = sessionItems(characterItems, state.value.sessionQuery)
+                    val guardedRequest = request.copy(
+                        isCurrent = { request.isCurrent() && generation == sessionSaveGeneration.get() },
+                        publishIfCurrent = { publish -> request.publishIfCurrent {
+                            if (generation == sessionSaveGeneration.get()) publish() else false
+                        } })
+                    found = loadSelection(id, characterItems, sessions, preserveWindow = false,
+                        searchNavigation = guardedRequest)
+                }
+            }
+        }
+        return found
+    }
+
+    private fun searchHasMemoryEditor(): Boolean = memory?.state?.value?.let {
+        it.dirty || it.editingNode != null || it.headDraft != null
+    } == true
+
     suspend fun revealMessage(sessionId: String, messageId: String): Boolean {
         var found = false
         guarded {
@@ -922,6 +954,8 @@ internal class DesktopPrimaryChatController(
     }
 
     suspend fun closeDraftPersistence(timeoutMillis: Long = 10_000L) {
+        savedBodySearch.closeAndDrain()
+        sessionTextSearch.closeAndDrain()
         var readingFailure: DesktopReadingPositionPersistenceException? = null
         try { readingPositions.closeAndDrain(timeoutMillis) }
         catch (failure: DesktopReadingPositionPersistenceException) { readingFailure = failure }
@@ -1449,16 +1483,18 @@ internal class DesktopPrimaryChatController(
         characterItems: List<DesktopPrimaryChoice>,
         sessions: List<DesktopPrimarySessionItem>,
         preserveWindow: Boolean,
-    ) {
-        memory?.selectSession(id)
+        searchNavigation: DesktopChatSearchNavigation? = null,
+    ): Boolean {
+        if (searchNavigation == null) memory?.selectSession(id)
         selection@ while (true) {
+            if (searchNavigation?.isCurrent?.invoke() == false) return false
             val session = chats.getSession(id) ?: error("Session no longer exists")
             val initial = synchronized(readingLock) { state.value }
             val sameSession = initial.selectedSession?.id == id
             val position = if (!sameSession) readingPositions.load(id) else initial.readingPosition
             val restorePosition = if (sameSession) initial.viewportRestorePosition else
                 listOfNotNull(position, readingPositions.latestPosition(id)).maxByOrNull { it.capturedAt }
-            val proposed = if (sameSession) initial.messageWindowAnchorId else restorePosition?.anchorMessageId
+            val proposed = searchNavigation?.hit?.messageId ?: if (sameSession) initial.messageWindowAnchorId else restorePosition?.anchorMessageId
             val anchor = validWindowAnchor(id, proposed, initial.takeIf { sameSession })
             val page = chats.getInitialMessagePage(id, anchor)
             afterWindowRead()
@@ -1497,14 +1533,22 @@ internal class DesktopPrimaryChatController(
                 }
                 draftPersistence.await(outgoing)
                 var obsoleteWindow = false
-                val selected = synchronized(composerLock) { synchronized(readingLock) { synchronized(sessionSettingsLock) {
+                var deferred = false
+                var rejected = false
+                val publish = publish@ { synchronized(composerLock) { synchronized(readingLock) { synchronized(sessionSettingsLock) {
                     val current = state.value
                     // Reads may suspend while the user edits. Never publish the earlier draft snapshot,
                     // nor switch away from edits that arrived after navigation was requested.
+                    if (searchNavigation != null && (!searchNavigation.isCurrent() || current.sessionSettingsSaving ||
+                        (current.selectedSession?.id != id && (current.sessionSettingsDirty || searchHasMemoryEditor())))) {
+                        rejected = true
+                        return@publish false
+                    }
                     if (current.selectedSession?.id != id && current.sessionSettingsDirty) {
                         pendingSessionSettingsLeave = deferredSelection
                         mutableState.update { it.copy(sessionSettingsLeavePrompt = true) }
-                        return
+                        deferred = true
+                        return@publish false
                     }
                     val latest = current.selectedSession?.id?.takeIf { it != id }?.let(draftPersistence::latestRevision)
                     obsoleteWindow = if (sameSession) current.messageWindowRevision != initial.messageWindowRevision
@@ -1556,11 +1600,35 @@ internal class DesktopPrimaryChatController(
                             alternativeEligibleIds = alternativeEligibleIds,
                             error = null,
                         )
+                        if (searchNavigation != null) {
+                            memory?.selectSession(id)
+                            searchNavigation.hit?.let { applyMessageWindow(page, it.messageId, preserveViewport = false, reveal = true) }
+                        }
                         true
                     }
-                } } }
+                } } } }
+                val bodyHit = searchNavigation?.hit
+                val selected = when {
+                    searchNavigation == null -> publish()
+                    bodyHit != null -> chats.withLockedMessageSnapshot(id, bodyHit.messageId) { durable ->
+                        val loaded = page.messages.singleOrNull { it.id == bodyHit.messageId }
+                        if (!searchNavigation.isCurrent() || loaded == null ||
+                            !DesktopChatBodySearch.matches(durable, bodyHit, searchNavigation.query) ||
+                            !DesktopChatBodySearch.matches(loaded, bodyHit, searchNavigation.query)) {
+                            rejected = true
+                            false
+                        } else searchNavigation.publishIfCurrent(publish)
+                    }
+                    else -> {
+                        if (searchNavigation.validateSessionText?.invoke() != true) {
+                            rejected = true
+                            false
+                        } else searchNavigation.publishIfCurrent(publish)
+                    }
+                }
+                if (deferred || rejected || searchNavigation?.isCurrent?.invoke() == false) return false
                 if (obsoleteWindow) continue@selection
-                if (selected) return
+                if (selected) return true
             }
         }
     }

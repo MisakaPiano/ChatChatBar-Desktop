@@ -43,7 +43,9 @@ internal class DesktopFishPreviewTransport(
     suspend fun generate(reference: String, text: String, model: String, store: DesktopFishPreviewStore,
         diagnosticSessionId: String = "voice-preview", onRetry: (Int, Long) -> Unit = { _, _ -> },
     ): Path = DesktopFishTtsAdmission.slots.withPermit {
-        require(model == "s2.1-pro-free") { "本切片仅授权 s2.1-pro-free；不会替换其他模型" }
+        require(model == com.example.chatbar.domain.voice.FishAudioTtsModels.S3_PRO_FREE) {
+            "生成试听仅使用 s3-pro-free；请明确选择，不会替换为其他或付费模型"
+        }
         require(text.isNotBlank() && text.codePointCount(0, text.length) <= 120 && reference.isNotBlank() && reference.length <= 256)
         val credential = try { credentials.currentCall() } catch (_: Exception) { error("Fish 安全凭据不可用") }
         val key = credential.read()?.takeIf(String::isNotBlank) ?: error("Fish 安全凭据不可用")
