@@ -105,6 +105,27 @@ class ChatRepository internal constructor(
         return _sessions.value
     }
 
+    /** Read-only complete session inventory; never turn malformed metadata into a complete search. */
+    suspend fun getSessionsReadOnlyStrict(): List<ChatSession> = storage.withNormalOperation {
+        val sessions = mutableListOf<ChatSession>()
+        storage.visitEntitiesStrict(SESSION_TYPE, ChatSession.serializer()) { key, session ->
+            check(key == session.id) { "会话存储键与内容不一致" }
+            sessions.add(session)
+        }
+        sessions
+    }
+
+    /** Prefixes can overlap. Validate the physical key even for a different session. */
+    suspend fun visitSavedSearchMessages(sessionId: String, visit: (ChatMessage) -> Unit) =
+        messageAppendMutex.withDataAccess {
+            require(getSession(sessionId) != null) { "会话已不存在" }
+            storage.mapEntitiesByPrefixStrict(MESSAGE_TYPE, "${sessionId}_", ChatMessage.serializer(),
+                validate = { key, message ->
+                    check(key == messageStorageId(message.sessionId, message.id)) { "消息存储键与会话归属不一致" }
+                }) { message -> if (message.sessionId == sessionId) visit(message) }
+            Unit
+        }
+
     suspend fun getSession(id: String): ChatSession? {
         return storage.loadEntity(SESSION_TYPE, id, ChatSession.serializer())
     }
