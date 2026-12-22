@@ -56,6 +56,8 @@ object FishAudioRequestFactory {
         text: String,
         json: Json = Json { encodeDefaults = true }
     ): Request {
+        // Missing/unknown model headers fall back to a paid provider default. Never send one.
+        FishAudioTtsModels.requireKnown(modelId)
         val payload = FishAudioTtsRequest(
             text = text,
             referenceId = referenceId,

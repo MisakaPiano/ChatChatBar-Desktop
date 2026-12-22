@@ -104,6 +104,8 @@ internal fun DesktopPrimaryChatPanel(
     val tasks by controller.taskRuntime.tasks.collectAsState()
     val repairTasks by controller.taskRuntime.repairTasks.collectAsState()
     val repairStates = controller.formatRepair?.states?.collectAsState()?.value.orEmpty()
+    DesktopChatSearchPanel(controller.savedBodySearch, controller::openSavedBodySearchResult)
+    DesktopSessionTextSearchPanel(controller.sessionTextSearch, controller::openSavedBodySearchResult)
     val scope = rememberCoroutineScope()
     val platformClipboard = LocalClipboard.current
     val clipboard = remember(platformClipboard) { DesktopSafeClipboard(platformClipboard) }
@@ -260,6 +262,8 @@ internal fun DesktopPrimaryChatPanel(
                             toggleWideBrowser()
                         }
                     }
+                    BootstrapButton("跨会话搜索正文", secondary = true) { controller.savedBodySearch.open(state.selectedSession?.id, allSessions = true) }
+                    BootstrapButton("搜索会话资料", secondary = true) { controller.sessionTextSearch.open(state.selectedSession?.id, allSessions = true) }
                     PrimaryField(t(DesktopUiText.SEARCH_SESSIONS), state.sessionQuery) { query ->
                         scope.launch { controller.searchSessions(query) }
                     }
@@ -363,6 +367,7 @@ internal fun DesktopPrimaryChatPanel(
                                         }) else null, multipleInlineStatuses = preferences.multipleInlineStatuses,
                                         onMultipleInlineStatuses = setMultipleInline)
                                 }
+                                BootstrapButton("搜索当前对话", secondary = true) { controller.savedBodySearch.open(selected.id) }
                                 BootstrapButton("图片", secondary = true) { imageGalleryOpen = true }
                                 controller.saveSlots?.let { slots ->
                                     BootstrapButton("存档", secondary = true) { scope.launch {

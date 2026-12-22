@@ -108,10 +108,19 @@ class FishAudioApiException(
 ) : IllegalStateException(message, cause)
 
 object FishAudioTtsModels {
+    const val S3_PRO_FREE = "s3-pro-free"
+    const val S3_PRO = "s3-pro"
+    const val DRAMA_3 = "drama-3"
     const val S1 = "s1"
     const val S2_PRO = "s2-pro"
     const val S2_1_PRO = "s2.1-pro"
     const val S2_1_PRO_FREE = "s2.1-pro-free"
 
-    val supported = listOf(S2_1_PRO_FREE, S2_1_PRO, S2_PRO, S1)
+    // The legacy free-named ID remains decodable/API-recognized; its current price is unspecified.
+    val supported = listOf(S3_PRO_FREE, S3_PRO, DRAMA_3, S2_1_PRO, S2_PRO, S1, S2_1_PRO_FREE)
+
+    fun requireKnown(modelId: String): String {
+        require(modelId in supported) { "Fish 模型为空或未知，未发送请求；请明确选择模型" }
+        return modelId
+    }
 }

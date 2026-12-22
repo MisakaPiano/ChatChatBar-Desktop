@@ -30,7 +30,7 @@ class DesktopFishRejectedRetryTest {
             f.server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "1").setBody("synthetic rejection"))
             f.server.enqueue(f.audio())
             val waits = mutableListOf<Long>()
-            val audio = f.transport.synthesize("s2.1-pro-free", "reference", "hello", "session", "voice",
+            val audio = f.transport.synthesize("s3-pro-free", "reference", "hello", "session", "voice",
                 onRetry = { attempt, wait ->
                     assertEquals(1, attempt); waits += wait
                     f.credentials.save("synthetic-changed-after-admission")
@@ -41,7 +41,11 @@ class DesktopFishRejectedRetryTest {
             val first = assertNotNull(f.server.takeRequest(1, TimeUnit.SECONDS))
             val second = assertNotNull(f.server.takeRequest(1, TimeUnit.SECONDS))
             assertEquals(first.getHeader("Authorization"), second.getHeader("Authorization"))
-            assertEquals(first.body.readUtf8(), second.body.readUtf8())
+            assertEquals("s3-pro-free", first.getHeader("model"))
+            assertEquals("s3-pro-free", second.getHeader("model"))
+            val originalPayload = first.body.readUtf8()
+            assertTrue(originalPayload.contains("\"latency\":\"normal\""))
+            assertEquals(originalPayload, second.body.readUtf8())
         }
     }
 
@@ -49,7 +53,7 @@ class DesktopFishRejectedRetryTest {
         for (accepted in listOf(false, true)) Fixture().use { f ->
             f.server.enqueue(if (accepted) MockResponse().setHeader("Content-Type", "audio/mpeg").setBody("not mp3")
                 else MockResponse().setResponseCode(401).setBody("synthetic unauthorized"))
-            val error = assertFails { f.transport.synthesize("s2.1-pro-free", "reference", "hello", "session", "voice") }
+            val error = assertFails { f.transport.synthesize("s3-pro-free", "reference", "hello", "session", "voice") }
             if (!accepted) assertEquals(401, assertIs<FishAudioApiException>(error).statusCode)
             assertEquals(1, f.server.requestCount)
             Files.walk(f.root).use { files -> assertEquals(0, files.filter { it.toString().endsWith(".mp3") }.count()) }
@@ -60,7 +64,7 @@ class DesktopFishRejectedRetryTest {
         Fixture().use { f ->
             f.server.enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "60"))
             val waiting = CompletableDeferred<Unit>()
-            val job = launch { f.transport.synthesize("s2.1-pro-free", "reference", "hello", "session", "voice",
+            val job = launch { f.transport.synthesize("s3-pro-free", "reference", "hello", "session", "voice",
                 onRetry = { _, _ -> waiting.complete(Unit) }) }
             withTimeout(5000) { waiting.await() }
             job.cancelAndJoin()
@@ -73,7 +77,7 @@ class DesktopFishRejectedRetryTest {
         Fixture().use { f ->
             f.server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
             f.server.enqueue(f.audio())
-            assertFails { f.transport.synthesize("s2.1-pro-free", "reference", "hello", "session", "voice") }
+            assertFails { f.transport.synthesize("s3-pro-free", "reference", "hello", "session", "voice") }
             assertEquals(1, f.server.requestCount)
         }
     }
