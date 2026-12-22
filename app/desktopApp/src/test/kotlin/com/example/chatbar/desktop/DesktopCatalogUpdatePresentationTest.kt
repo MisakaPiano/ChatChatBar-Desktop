@@ -49,7 +49,7 @@ class DesktopCatalogUpdatePresentationTest {
         try {
             scene.frames(); assertEquals(0, catalogCalls); scene.click("检查更新")
             assertEquals(1, appCalls); assertEquals(1, catalogCalls); assertEquals(0, installs)
-            assertTrue(scene.nodes().any { it.matches("Danbooru 词库检查失败；程序更新不受影响，可重试") && it.boundsInRoot.height > 0 })
+            assertTrue(scene.nodes().any { it.matches("Danbooru 词库检查失败；程序更新仍可独立检查") && it.boundsInRoot.height > 0 })
             scene.shot("catalog-check-failed.png")
             fail = false; scene.click("重试词库检查")
             assertEquals(1, appCalls); assertEquals(2, catalogCalls); assertEquals(0, installs)
