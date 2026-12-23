@@ -1,0 +1,7 @@
+{
+  "kind": "CCB_DESKTOP_FROZEN_CLOUD_BUILD_REQUEST",
+  "sourceSha": "ec56cf0f6df53551d4dada8012179391d2b0d81e",
+  "desktopVersion": "0.1.0-preview.1261",
+  "installerVersion": "0.1.1261",
+  "retirementRepairProbe": true
+}

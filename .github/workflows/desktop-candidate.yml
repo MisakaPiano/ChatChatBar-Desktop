@@ -224,26 +224,52 @@ jobs:
           New-Item -ItemType Directory -Path $approved -Force | Out-Null
           $case = Join-Path $approved 'windows-runtime-nsis-cloud'
           $program = Join-Path $env:CCB_BUILD_BASE 'installed'
-          $baseline = Join-Path $env:CCB_BUILD_BASE 'baseline1225.exe'
-          Invoke-WebRequest 'https://github.com/MisakaPiano/ChatChatBar-Desktop/releases/download/desktop-v0.1.0-preview.1225/ChatChatBar-Desktop-0.1.0-preview.1225-windows-x64.exe' -OutFile $baseline
-          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $baseline).Hash.ToLowerInvariant() -cne '04a35d64ba9958e305bb247c1f217bbfcd1507fa1753661ee2520e54032a96c0') { throw 'BASELINE_HASH' }
+          $baseline = Join-Path $env:CCB_BUILD_BASE 'baseline1260.exe'
+          Invoke-WebRequest 'https://github.com/MisakaPiano/ChatChatBar-Desktop/releases/download/desktop-v0.1.0-preview.1260/ChatChatBar-Desktop-0.1.0-preview.1260-windows-x64.exe' -OutFile $baseline
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $baseline).Hash.ToLowerInvariant() -cne '224d0263cb49d4dc9de831c0b33f4ef2bdc7735adf4c79d9508d701ccfeabef8') { throw 'BASELINE_HASH' }
           $driver = Join-Path $env:GITHUB_WORKSPACE 'tools\desktop\nsis\native_smoke.py'
-          python -B $driver --case $case --image $env:CCB_CANDIDATE_IMAGE --root $program --installer $baseline --label baseline1225 --fresh-default-profile --ci-source $env:CCB_CI_SOURCE --allow-owned-update-helper-cwd
+          python -B $driver --case $case --image $env:CCB_CANDIDATE_IMAGE --root $program --installer $baseline --label baseline1260 --fresh-default-profile --ci-source $env:CCB_CI_SOURCE --allow-owned-update-helper-cwd
           if ($LASTEXITCODE -ne 0) { throw 'BASELINE_NATIVE_FAILED' }
           $old = (Get-Content -LiteralPath (Join-Path $program 'current.txt') -Raw).Trim()
+          if ($old -cne '0.1.0-preview.1260-a2b98ebfcb70') { throw 'BASELINE_STAGE_ID' }
+          $versions = Join-Path $program 'versions'
+          $oldHome = Join-Path $versions $old
+          function Assert-UpgradeRoot {
+            foreach ($path in @($program, $versions)) {
+              $dir = Get-Item -LiteralPath $path -Force -ErrorAction Stop
+              if (!$dir.PSIsContainer -or ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'UNSAFE_UPGRADE_ROOT' }
+            }
+            if ((Get-Content -LiteralPath (Join-Path $program 'install-owner.txt') -Raw) -cne 'ccb-desktop-nsis-v1') { throw 'UNEXPECTED_UPGRADE_OWNER' }
+          }
+          Assert-UpgradeRoot
+          $priorDir = Get-Item -LiteralPath $oldHome -Force -ErrorAction Stop
+          if (!$priorDir.PSIsContainer -or ($priorDir.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'UNSAFE_BASELINE_STAGE' }
           $oldManifest = Get-Content -LiteralPath (Join-Path $program "versions\$old\install-manifest.json") -Raw | ConvertFrom-Json
-          if ($oldManifest.version -cne '0.1.0-preview.1225' -or $oldManifest.commit -cne '54008bc17847a30fc53e403f99e8aaa335521cda') { throw 'BASELINE_IDENTITY' }
+          if ($oldManifest.version -cne '0.1.0-preview.1260' -or $oldManifest.commit -cne 'a2b98ebfcb700a3784a81ac576d0a3fe017a9369') { throw 'BASELINE_IDENTITY' }
           $data = Join-Path $case 'local-appdata\ChatChatBarDesktop'
           $canary = Join-Path $data 'cloud-native-retained-canary.txt'
           Set-Content -LiteralPath $canary -Value 'Synthetic retained upgrade canary' -Encoding utf8 -NoNewline
           $before = (Get-FileHash -Algorithm SHA256 -LiteralPath $canary).Hash
+          $outside = Join-Path $case "retirement-control\versions\$old"
+          New-Item -ItemType Directory -Path $outside -ErrorAction Stop | Out-Null
+          $outsideProbe = Join-Path $outside 'unowned.txt'
+          Set-Content -LiteralPath $outsideProbe -Value 'Synthetic outside installation' -Encoding utf8 -NoNewline
+          $outsideHash = (Get-FileHash -LiteralPath $outsideProbe -Algorithm SHA256).Hash
           $installer = Join-Path $env:CCB_CANDIDATE_NSIS 'ChatChatBar-Setup.exe'
           python -B $driver --case $case --image $env:CCB_CANDIDATE_IMAGE --root $program --installer $installer --label candidate-upgrade --fresh-default-profile --probe-busy-installer $installer --ci-source $env:CCB_CI_SOURCE --allow-owned-update-helper-cwd --probe-external-files --probe-completed-cache
           if ($LASTEXITCODE -ne 0) { throw 'CANDIDATE_NATIVE_UPGRADE_FAILED' }
           $current = (Get-Content -LiteralPath (Join-Path $program 'current.txt') -Raw).Trim()
+          Assert-UpgradeRoot
+          $expectedStage = $env:CCB_CANDIDATE_VERSION + '-' + $env:CCB_CANDIDATE_SOURCE.Substring(0,12)
+          if ($current -cne $expectedStage -or $current -eq $old) { throw 'UPGRADE_STAGE_ID' }
           $manifest = Get-Content -LiteralPath (Join-Path $program "versions\$current\install-manifest.json") -Raw | ConvertFrom-Json
           if ($manifest.version -cne $env:CCB_CANDIDATE_VERSION -or $manifest.commit -cne $env:CCB_CANDIDATE_SOURCE) { throw 'CANDIDATE_IDENTITY' }
           if ((Get-FileHash -Algorithm SHA256 -LiteralPath $canary).Hash -cne $before) { throw 'CANARY_CHANGED' }
+          $oldAbsent = @([IO.Directory]::GetFileSystemEntries($versions) | Where-Object { [IO.Path]::GetFileName($_) -eq $old }).Count -eq 0
+          $outsideUnchanged = (Get-FileHash -LiteralPath $outsideProbe -Algorithm SHA256).Hash -ceq $outsideHash
+          [ordered]@{phase='after-upgrade-before-reopen-and-repair';old=$old;current=$current;oldHome=$oldHome;oldProgramAbsent=$oldAbsent;dataCanaryUnchanged=$true;outsideProbeUnchanged=$outsideUnchanged;passed=($oldAbsent -and $outsideUnchanged)} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $case 'ordinary-upgrade-retirement-result.json') -Encoding utf8
+          if (!$outsideUnchanged) { throw 'OUTSIDE_INSTALL_CANARY_CHANGED' }
+          if (!$oldAbsent) { throw 'UPGRADE_PREDECESSOR_NOT_RETIRED' }
           python -B $driver --case $case --image $env:CCB_CANDIDATE_IMAGE --root $program --label candidate-reopen --fresh-default-profile --ci-source $env:CCB_CI_SOURCE --allow-owned-update-helper-cwd --probe-external-files
           if ($LASTEXITCODE -ne 0) { throw 'CANDIDATE_NATIVE_REOPEN_FAILED' }
           if ((Get-FileHash -Algorithm SHA256 -LiteralPath $canary).Hash -cne $before) { throw 'REOPEN_CANARY_CHANGED' }
